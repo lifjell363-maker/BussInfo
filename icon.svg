@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f1115" />
+  <rect x="36" y="36" width="440" height="440" rx="84" fill="#161a22" stroke="#253042" stroke-width="10" />
+  <path d="M120 388 C185 388, 195 144, 280 144 L376 144" fill="none" stroke="#3b82f6" stroke-width="28" stroke-linecap="round" />
+  <circle cx="120" cy="388" r="24" fill="#22c55e" stroke="#0f1115" stroke-width="10" />
+  <circle cx="242" cy="212" r="20" fill="#f3f5f8" stroke="#3b82f6" stroke-width="10" />
+  <rect x="292" y="102" width="112" height="84" rx="22" fill="#3b82f6" />
+  <rect x="312" y="120" width="72" height="30" rx="8" fill="#0f1115" />
+  <circle cx="322" cy="166" r="7" fill="#f3f5f8" />
+  <circle cx="374" cy="166" r="7" fill="#f3f5f8" />
+  <text x="120" y="294" fill="#f3f5f8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="68" font-weight="800" letter-spacing="-2">TEL</text>
+</svg>
