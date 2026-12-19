@@ -154,7 +154,6 @@ body {
 
 /* Bus markers */
 .bus-marker {
-  position: relative;
   width: 38px;
   height: 38px;
   display: flex;
@@ -208,6 +207,10 @@ body {
 .bus-marker.very-delayed .bus-badge {
   background: var(--danger);
   color: #ffffff;
+}
+
+.bus-marker.selected {
+  z-index: 5;
 }
 
 .bus-marker.selected .bus-badge {
