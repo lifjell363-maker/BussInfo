@@ -9,7 +9,8 @@ const TELEMARK_ZOOM = 9.2;
 const STALE_MS = 15 * 60 * 1000;
 const JOURNEY_CACHE_MS = 25 * 1000;
 const STOPS_MIN_ZOOM = 12;
-const DELAY_FILTER_SEC = 180; // 3 minutter
+const DELAY_FILTER_SEC = 180;
+const ANIM_DURATION_MS = 1200;
 
 const BBOX_ARG = 'boundingBox: { minLat: 58.65, maxLat: 60.25, minLon: 7.30, maxLon: 10.25 }';
 
@@ -274,8 +275,9 @@ const vehicles = new Map();
 const journeyCache = new Map();
 const lineRouteCache = new Map();
 const loadedStops = new Map();
-const allFarteLines = new Map(); // lineId -> { id, publicCode, name }
+const allFarteLines = new Map();
 let activeAlerts = [];
+let alertsLoadError = false;
 
 let activeTab = 'map';
 let selectedId = null;
@@ -286,7 +288,7 @@ let selectedStopIndex = null;
 let journeyRefreshTimer = null;
 
 // Map filters
-let filterLine = null; // { id, publicCode, name } | null
+let filterLine = null;
 let onlyDelayedFilter = false;
 
 // Stop mode
@@ -297,18 +299,26 @@ let stopRefreshTimer = null;
 let routePreview = null;
 
 // Line overview mode
-let activeLineView = null; // { line, patterns, patternIdx }
+let activeLineView = null;
 let linesShowOnlyActive = true;
 
-// Search
+// Sheet snap state ('closed' | 'peek' | 'half' | 'full')
+let activeSheetEl = null;
+let activeSheetSnap = 'closed';
+
+// Search & recent
 let searchDebounceTimer = null;
 let searchAbortController = null;
-
-// Favorites (localStorage)
+let recentItems = loadRecent();
 let favorites = loadFavorites();
+
+// Animation & touch guards
+let animFrameId = null;
+let lastMarkerClickAt = 0;
 
 let stopPopup = null;
 let userMarker = null;
+let userCoords = null;
 let ws = null;
 let wsConnected = false;
 let pollTimer = null;
@@ -325,6 +335,7 @@ const activeFilterText = document.getElementById('active-filter-text');
 const activeFilterClear = document.getElementById('active-filter-clear');
 const errorBanner = document.getElementById('error-banner');
 const themeBtn = document.getElementById('theme-btn');
+const mapControls = document.getElementById('map-controls');
 const delayedFilterBtn = document.getElementById('delayed-filter-btn');
 const stopsToggleBtn = document.getElementById('stops-toggle-btn');
 const centerBtn = document.getElementById('center-btn');
@@ -402,6 +413,174 @@ const lineBusesList = document.getElementById('line-buses-list');
 const lineStopsCount = document.getElementById('line-stops-count');
 const lineStopsList = document.getElementById('line-stops-list');
 
+// ==========================================
+// DRAGGABLE BOTTOM SHEETS (APP FEEL)
+// ==========================================
+function isMobileLayout() {
+  return window.innerWidth < 720;
+}
+
+function getSheetSnapOffset(sheetEl, snap) {
+  if (!isMobileLayout()) return 0;
+  const h = sheetEl.offsetHeight || Math.round(window.innerHeight * 0.86);
+  const topEl = sheetEl.querySelector('.sheet-top');
+  const peekHeight = Math.min(Math.max((topEl?.offsetHeight || 145) + 12, 130), Math.round(h * 0.42));
+  const halfHeight = Math.round(window.innerHeight * 0.48);
+
+  if (snap === 'full') return 0;
+  if (snap === 'half') return Math.max(0, h - halfHeight);
+  if (snap === 'peek') return Math.max(0, h - peekHeight);
+  return h + 40;
+}
+
+function setSheetSnap(sheetEl, snap) {
+  if (!sheetEl) return;
+  if (snap === 'closed') {
+    sheetEl.classList.remove('open', 'dragging');
+    sheetEl.style.transform = '';
+    sheetEl.setAttribute('aria-hidden', 'true');
+    if (activeSheetEl === sheetEl) {
+      activeSheetEl = null;
+      activeSheetSnap = 'closed';
+    }
+    updateMapControlsPosition();
+    return;
+  }
+
+  activeSheetEl = sheetEl;
+  activeSheetSnap = snap;
+  sheetEl.classList.remove('dragging');
+  sheetEl.classList.add('open');
+  sheetEl.setAttribute('aria-hidden', 'false');
+
+  if (isMobileLayout()) {
+    const y = getSheetSnapOffset(sheetEl, snap);
+    sheetEl.style.transform = `translate3d(0, ${y}px, 0)`;
+  } else {
+    sheetEl.style.transform = '';
+  }
+
+  updateMapControlsPosition();
+}
+
+function updateMapControlsPosition() {
+  if (!mapControls) return;
+  const drawerOpen = activeTab !== 'map';
+  const sheetCovers = (activeSheetEl && (activeSheetSnap === 'half' || activeSheetSnap === 'full')) || drawerOpen;
+  const sheetPeeks = Boolean(activeSheetEl && activeSheetSnap === 'peek' && !drawerOpen);
+
+  mapControls.classList.toggle('sheet-covered', sheetCovers);
+  mapControls.classList.toggle('sheet-peek', sheetPeeks);
+}
+
+function getActiveMapPadding() {
+  if (!isMobileLayout()) {
+    const hasPanel = Boolean(activeSheetEl || activeTab !== 'map');
+    return { top: 72, bottom: 84, left: hasPanel ? 440 : 48, right: 64 };
+  }
+  if (activeSheetEl) {
+    if (activeSheetSnap === 'peek') {
+      return { top: 68, bottom: 185, left: 24, right: 24 };
+    }
+    return { top: 68, bottom: Math.round(window.innerHeight * 0.50), left: 24, right: 24 };
+  }
+  return { top: 68, bottom: 92, left: 24, right: 24 };
+}
+
+function attachSheetDrag(sheetEl) {
+  const dragZone = sheetEl.querySelector('.sheet-draggable');
+  const handleZone = sheetEl.querySelector('.sheet-handle-zone');
+  if (!dragZone) return;
+
+  let startY = 0;
+  let startOffset = 0;
+  let currentOffset = 0;
+  let dragging = false;
+  let moved = false;
+
+  dragZone.addEventListener('pointerdown', (e) => {
+    if (!isMobileLayout()) return;
+    if (e.target.closest('button, input, a')) return;
+
+    dragging = true;
+    moved = false;
+    startY = e.clientY;
+    startOffset = getSheetSnapOffset(sheetEl, activeSheetSnap === 'closed' ? 'half' : activeSheetSnap);
+    currentOffset = startOffset;
+    sheetEl.classList.add('dragging');
+    try {
+      dragZone.setPointerCapture(e.pointerId);
+    } catch {}
+  });
+
+  dragZone.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 5) moved = true;
+    if (!moved) return;
+
+    const h = sheetEl.offsetHeight || window.innerHeight * 0.86;
+    currentOffset = Math.max(0, Math.min(h + 40, startOffset + dy));
+    sheetEl.style.transform = `translate3d(0, ${currentOffset}px, 0)`;
+  });
+
+  const finishDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    sheetEl.classList.remove('dragging');
+
+    if (!moved) return;
+
+    const fullY = getSheetSnapOffset(sheetEl, 'full');
+    const halfY = getSheetSnapOffset(sheetEl, 'half');
+    const peekY = getSheetSnapOffset(sheetEl, 'peek');
+    const dy = currentOffset - startOffset;
+
+    // Close if dragged well past peek
+    if (currentOffset > peekY + 75 || (startOffset >= peekY - 10 && dy > 55)) {
+      closeAllDetailSheets();
+      return;
+    }
+
+    // Snap directionally on quick flicks, otherwise nearest snap point
+    let nextSnap = 'half';
+    if (dy < -45) {
+      nextSnap = startOffset > halfY + 20 ? 'half' : 'full';
+    } else if (dy > 45) {
+      nextSnap = startOffset < halfY - 20 ? 'half' : 'peek';
+    } else {
+      const dists = [
+        { snap: 'full', d: Math.abs(currentOffset - fullY) },
+        { snap: 'half', d: Math.abs(currentOffset - halfY) },
+        { snap: 'peek', d: Math.abs(currentOffset - peekY) }
+      ].sort((a, b) => a.d - b.d);
+      nextSnap = dists[0].snap;
+    }
+
+    setSheetSnap(sheetEl, nextSnap);
+  };
+
+  dragZone.addEventListener('pointerup', finishDrag);
+  dragZone.addEventListener('pointercancel', finishDrag);
+
+  handleZone?.addEventListener('click', () => {
+    if (!isMobileLayout() || moved) return;
+    const order = { half: 'full', full: 'peek', peek: 'half' };
+    setSheetSnap(sheetEl, order[activeSheetSnap] || 'half');
+  });
+}
+
+[busSheet, stopSheet, lineSheet].forEach(attachSheetDrag);
+
+window.addEventListener('resize', () => {
+  if (activeSheetEl && activeSheetSnap !== 'closed') {
+    setSheetSnap(activeSheetEl, activeSheetSnap);
+  }
+});
+
+// ==========================================
+// STORAGE (FAVORITES & RECENT)
+// ==========================================
 function loadFavorites() {
   try {
     const raw = JSON.parse(localStorage.getItem('bussinfo-favorites') || '{}');
@@ -421,6 +600,23 @@ function saveFavorites() {
   if (activeTab === 'lines') renderLinesDrawer();
 }
 
+function loadRecent() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('bussinfo-recent') || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function addRecent(item) {
+  if (!item?.id || !item?.type) return;
+  recentItems = recentItems.filter((r) => !(r.type === item.type && r.id === item.id));
+  recentItems.unshift(item);
+  recentItems = recentItems.slice(0, 6);
+  localStorage.setItem('bussinfo-recent', JSON.stringify(recentItems));
+}
+
 function isFavoriteStop(stopId) {
   return favorites.stops.some((s) => s.id === stopId);
 }
@@ -432,9 +628,8 @@ function isFavoriteLine(lineId) {
 function toggleFavoriteStop(stopObj) {
   if (!stopObj?.id) return;
   const idx = favorites.stops.findIndex((s) => s.id === stopObj.id);
-  if (idx >= 0) {
-    favorites.stops.splice(idx, 1);
-  } else {
+  if (idx >= 0) favorites.stops.splice(idx, 1);
+  else {
     favorites.stops.unshift({
       id: stopObj.id,
       name: stopObj.name || 'Holdeplass',
@@ -448,9 +643,8 @@ function toggleFavoriteStop(stopObj) {
 function toggleFavoriteLine(lineObj) {
   if (!lineObj?.id) return;
   const idx = favorites.lines.findIndex((l) => l.id === lineObj.id);
-  if (idx >= 0) {
-    favorites.lines.splice(idx, 1);
-  } else {
+  if (idx >= 0) favorites.lines.splice(idx, 1);
+  else {
     favorites.lines.unshift({
       id: lineObj.id,
       publicCode: lineObj.publicCode || '?',
@@ -527,9 +721,9 @@ function ensureMapLayers() {
       paint: {
         'circle-radius': [
           'interpolate', ['linear'], ['zoom'],
-          12, ['case', ['==', ['get', 'selected'], true], 8, 5],
-          14, ['case', ['==', ['get', 'selected'], true], 10, 8],
-          16, ['case', ['==', ['get', 'selected'], true], 11.5, 9.5]
+          12, ['case', ['==', ['get', 'selected'], true], 8.5, 5],
+          14, ['case', ['==', ['get', 'selected'], true], 10.5, 8],
+          16, ['case', ['==', ['get', 'selected'], true], 12, 9.5]
         ],
         'circle-color': [
           'case',
@@ -584,7 +778,7 @@ function ensureMapLayers() {
       },
       paint: {
         'text-color': currentTheme === 'dark' ? '#e2e8f0' : '#0f172a',
-        'text-halo-color': currentTheme === 'dark' ? '#0f1115' : '#ffffff',
+        'text-halo-color': currentTheme === 'dark' ? '#0c0e13' : '#ffffff',
         'text-halo-width': 1.6
       }
     });
@@ -611,7 +805,7 @@ function ensureMapLayers() {
       source: 'route-line',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': currentTheme === 'dark' ? '#0b0e14' : '#ffffff',
+        'line-color': currentTheme === 'dark' ? '#090b10' : '#ffffff',
         'line-width': 7.5,
         'line-opacity': 0.85
       }
@@ -625,9 +819,21 @@ function ensureMapLayers() {
       source: 'route-line',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#3b82f6',
-        'line-width': 4.5,
-        'line-opacity': 0.95
+        'line-color': [
+          'match', ['get', 'part'],
+          'passed', '#64748b',
+          '#3b82f6'
+        ],
+        'line-width': [
+          'match', ['get', 'part'],
+          'passed', 3.6,
+          4.6
+        ],
+        'line-opacity': [
+          'match', ['get', 'part'],
+          'passed', 0.65,
+          0.96
+        ]
       }
     });
   }
@@ -641,7 +847,7 @@ function ensureMapLayers() {
         'circle-radius': [
           'match', ['get', 'status'],
           'selected', 8.5,
-          'next', 7,
+          'next', 7.2,
           'passed', 4,
           5.2
         ],
@@ -654,7 +860,7 @@ function ensureMapLayers() {
         ],
         'circle-stroke-color': [
           'match', ['get', 'status'],
-          'passed', '#0f1115',
+          'passed', '#0c0e13',
           'next', '#ffffff',
           'selected', '#ffffff',
           '#3b82f6'
@@ -703,9 +909,11 @@ for (const layerId of ['route-stops-circles', ...STOP_LAYER_IDS]) {
 }
 
 map.on('click', (e) => {
+  if (Date.now() - lastMarkerClickAt < 250) return;
+
   const hitBox = [
-    [e.point.x - 6, e.point.y - 6],
-    [e.point.x + 6, e.point.y + 6]
+    [e.point.x - 8, e.point.y - 8],
+    [e.point.x + 8, e.point.y + 8]
   ];
 
   if (map.getLayer('route-stops-circles')) {
@@ -735,6 +943,12 @@ map.on('click', (e) => {
         return;
       }
     }
+  }
+
+  // On mobile, tapping map while sheet is half/full gently minimizes it to peek; tapping again closes
+  if (isMobileLayout() && activeSheetEl && activeSheetSnap !== 'peek') {
+    setSheetSnap(activeSheetEl, 'peek');
+    return;
   }
 
   closeAllDetailSheets();
@@ -767,9 +981,11 @@ function setActiveTab(tab) {
     el?.setAttribute('aria-hidden', String(!isOpen));
   }
 
+  updateMapControlsPosition();
+
   if (tab === 'search') {
-    setTimeout(() => globalSearchInput?.focus(), 180);
     renderSearchResults(globalSearchInput?.value || '');
+    if (!isMobileLayout()) setTimeout(() => globalSearchInput?.focus(), 180);
   } else if (tab === 'lines') {
     renderLinesDrawer();
   } else if (tab === 'favorites') {
@@ -850,10 +1066,28 @@ stopsToggleBtn?.addEventListener('click', () => {
 centerBtn?.addEventListener('click', () => {
   followSelected = false;
   updateActionButtons();
-  map.flyTo({ center: TELEMARK_CENTER, zoom: TELEMARK_ZOOM, duration: 700 });
+  map.flyTo({
+    center: TELEMARK_CENTER,
+    zoom: TELEMARK_ZOOM,
+    padding: getActiveMapPadding(),
+    duration: 700
+  });
 });
 
 gpsBtn?.addEventListener('click', () => {
+  locateUser((lngLat) => {
+    followSelected = false;
+    updateActionButtons();
+    map.flyTo({
+      center: lngLat,
+      zoom: 14,
+      padding: getActiveMapPadding(),
+      duration: 750
+    });
+  });
+});
+
+function locateUser(onSuccess) {
   if (!navigator.geolocation) {
     showError('Nettleseren støtter ikke posisjon (GPS).');
     return;
@@ -862,6 +1096,7 @@ gpsBtn?.addEventListener('click', () => {
     (pos) => {
       hideError();
       const lngLat = [pos.coords.longitude, pos.coords.latitude];
+      userCoords = lngLat;
       if (!userMarker) {
         const el = document.createElement('div');
         el.className = 'user-dot';
@@ -869,14 +1104,12 @@ gpsBtn?.addEventListener('click', () => {
       } else {
         userMarker.setLngLat(lngLat);
       }
-      followSelected = false;
-      updateActionButtons();
-      map.flyTo({ center: lngLat, zoom: 13.8, duration: 800 });
+      if (onSuccess) onSuccess(lngLat);
     },
     () => showError('Fikk ikke tilgang til GPS-posisjonen din.'),
     { enableHighAccuracy: true, timeout: 8000 }
   );
-});
+}
 
 sheetClose?.addEventListener('click', closeAllDetailSheets);
 stopSheetClose?.addEventListener('click', closeAllDetailSheets);
@@ -905,9 +1138,13 @@ followBtn?.addEventListener('click', () => {
   updateActionButtons();
   const entry = vehicles.get(selectedId);
   if (followSelected && entry?.data?.location) {
+    if (isMobileLayout() && activeSheetSnap === 'full') {
+      setSheetSnap(busSheet, 'peek');
+    }
     map.flyTo({
       center: [entry.data.location.longitude, entry.data.location.latitude],
       zoom: Math.max(map.getZoom(), 14),
+      padding: getActiveMapPadding(),
       duration: 600
     });
   }
@@ -955,22 +1192,17 @@ function doesVehicleMatchFilters(key, entry) {
   if (filterLine) {
     const vLineRef = entry.data?.line?.lineRef;
     const vCode = entry.data?.line?.publicCode;
-    if (vLineRef !== filterLine.id && vCode !== filterLine.publicCode) {
-      return false;
-    }
+    if (vLineRef !== filterLine.id && vCode !== filterLine.publicCode) return false;
   }
-  if (onlyDelayedFilter) {
-    if ((entry.data?.delay ?? 0) < DELAY_FILTER_SEC) {
-      return false;
-    }
+  if (onlyDelayedFilter && (entry.data?.delay ?? 0) < DELAY_FILTER_SEC) {
+    return false;
   }
   return true;
 }
 
 function applyVehicleVisibility() {
   for (const [key, entry] of vehicles.entries()) {
-    const visible = doesVehicleMatchFilters(key, entry);
-    entry.el.classList.toggle('hidden-bus', !visible);
+    entry.el.classList.toggle('hidden-bus', !doesVehicleMatchFilters(key, entry));
   }
 }
 
@@ -1038,6 +1270,32 @@ function buildCumDist(coords) {
     cum.push(cum[i - 1] + d);
   }
   return cum;
+}
+
+function splitPolylineAtDistance(coords, cumDist, targetS) {
+  if (!coords || coords.length < 2 || !cumDist || targetS === null || targetS <= 0) {
+    return { passed: [], remaining: coords || [] };
+  }
+  const total = cumDist[cumDist.length - 1];
+  if (targetS >= total) {
+    return { passed: coords, remaining: [] };
+  }
+
+  for (let i = 0; i < cumDist.length - 1; i++) {
+    if (cumDist[i + 1] >= targetS) {
+      const segLen = Math.max(0.001, cumDist[i + 1] - cumDist[i]);
+      const frac = Math.max(0, Math.min(1, (targetS - cumDist[i]) / segLen));
+      const splitPt = [
+        coords[i][0] + (coords[i + 1][0] - coords[i][0]) * frac,
+        coords[i][1] + (coords[i + 1][1] - coords[i][1]) * frac
+      ];
+      return {
+        passed: [...coords.slice(0, i + 1), splitPt],
+        remaining: [splitPt, ...coords.slice(i + 1)]
+      };
+    }
+  }
+  return { passed: [], remaining: coords };
 }
 
 function projectPointOnSegment(lat, lon, aLon, aLat, bLon, bLat) {
@@ -1209,24 +1467,25 @@ function getNorwayDate(offsetDays = 0) {
 }
 
 function formatClock(msOrIso) {
-  if (!msOrIso) return '--:--';
-  const date = typeof msOrIso === 'number' ? new Date(msOrIso) : new Date(msOrIso);
+  const ts = parseTimestamp(msOrIso);
+  if (!ts) return '--:--';
   return new Intl.DateTimeFormat('no-NO', {
     timeZone: 'Europe/Oslo',
     hour: '2-digit',
     minute: '2-digit'
-  }).format(date);
+  }).format(new Date(ts));
 }
 
-function formatDateTimeShort(iso) {
-  if (!iso) return '';
+function formatDateTimeShort(val) {
+  const ts = parseTimestamp(val);
+  if (!ts) return '';
   return new Intl.DateTimeFormat('no-NO', {
     timeZone: 'Europe/Oslo',
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit'
-  }).format(new Date(iso));
+  }).format(new Date(ts));
 }
 
 function formatDelay(delaySec) {
@@ -1256,6 +1515,11 @@ function formatAge(val) {
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 60) return `Oppdatert for ${diffSec} s siden`;
   return `Oppdatert for ${Math.floor(diffSec / 60)} min siden`;
+}
+
+function formatDistance(meters) {
+  if (meters < 1000) return `${Math.round(meters / 10) * 10} m`;
+  return `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
 }
 
 function compareLineCodes(a, b) {
@@ -1349,6 +1613,36 @@ function renderInlineAlerts(container, alerts) {
 }
 
 // ==========================================
+// SMOOTH BUS POSITION ANIMATION
+// ==========================================
+function startVehicleAnimationLoop() {
+  if (animFrameId !== null) return;
+  const tick = (now) => {
+    let anyActive = false;
+    for (const entry of vehicles.values()) {
+      if (!entry.anim) continue;
+      const elapsed = now - entry.anim.startTime;
+      const t = Math.min(1, elapsed / entry.anim.duration);
+      const ease = 1 - Math.pow(1 - t, 3);
+      const lng = entry.anim.fromLng + (entry.anim.toLng - entry.anim.fromLng) * ease;
+      const lat = entry.anim.fromLat + (entry.anim.toLat - entry.anim.fromLat) * ease;
+      entry.marker.setLngLat([lng, lat]);
+      if (t >= 1) {
+        entry.anim = null;
+      } else {
+        anyActive = true;
+      }
+    }
+    if (anyActive) {
+      animFrameId = requestAnimationFrame(tick);
+    } else {
+      animFrameId = null;
+    }
+  };
+  animFrameId = requestAnimationFrame(tick);
+}
+
+// ==========================================
 // ENTUR API LOADERS (LINES & ALERTS)
 // ==========================================
 async function queryJourneyPlanner(query) {
@@ -1398,7 +1692,7 @@ async function loadFarteAlerts() {
     const parsed = [];
 
     for (const s of data?.situations || []) {
-      const endMs = s.validityPeriod?.endTime ? Date.parse(s.validityPeriod.endTime) : 0;
+      const endMs = parseTimestamp(s.validityPeriod?.endTime);
       if (endMs && endMs < now) continue;
 
       const summary = pickNorwegianText(s.summary);
@@ -1444,6 +1738,7 @@ async function loadFarteAlerts() {
       });
     }
 
+    alertsLoadError = false;
     activeAlerts = parsed;
 
     if (alertsBadge) {
@@ -1458,7 +1753,8 @@ async function loadFarteAlerts() {
     if (activeTab === 'alerts') renderAlertsDrawer();
   } catch (err) {
     console.warn('Klarte ikke hente Farte-avvik:', err.message);
-    if (alertsSummary) alertsSummary.textContent = 'Kunne ikke laste avviksmeldinger';
+    alertsLoadError = true;
+    if (activeTab === 'alerts') renderAlertsDrawer();
   }
 }
 
@@ -1499,7 +1795,6 @@ function upsertVehicle(v) {
   const { latitude, longitude } = v.location;
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
 
-  // Register line into catalog if not yet known
   if (v.line?.lineRef && !allFarteLines.has(v.line.lineRef)) {
     allFarteLines.set(v.line.lineRef, {
       id: v.line.lineRef,
@@ -1532,6 +1827,7 @@ function upsertVehicle(v) {
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
+      lastMarkerClickAt = Date.now();
       selectVehicle(key);
     });
 
@@ -1545,14 +1841,32 @@ function upsertVehicle(v) {
       el,
       arrowWrap,
       badge,
+      anim: null,
       prevGps: ts ? { lat: latitude, lon: longitude, ts } : null,
       calcSpeedKmh: null
     };
     vehicles.set(key, entry);
   } else {
     updateEstimatedSpeed(entry, latitude, longitude, ts);
+
+    const cur = entry.marker.getLngLat();
+    const movedM = haversineMeters(cur.lat, cur.lng, latitude, longitude);
+    if (movedM > 1.5 && movedM < 1500) {
+      entry.anim = {
+        fromLng: cur.lng,
+        fromLat: cur.lat,
+        toLng: longitude,
+        toLat: latitude,
+        startTime: performance.now(),
+        duration: ANIM_DURATION_MS
+      };
+      startVehicleAnimationLoop();
+    } else if (movedM >= 1500) {
+      entry.anim = null;
+      entry.marker.setLngLat([longitude, latitude]);
+    }
+
     entry.data = v;
-    entry.marker.setLngLat([longitude, latitude]);
     entry.badge.textContent = code;
   }
 
@@ -1574,9 +1888,9 @@ function upsertVehicle(v) {
     if (activeJourney && activeJourney.calls.length > 0) {
       const prevNext = activeJourney.nextStopIndex;
       const newNext = computeNextStopFromGps(activeJourney, v);
+      activeJourney.nextStopIndex = newNext;
+      renderBusRouteOnMap();
       if (newNext !== prevNext) {
-        activeJourney.nextStopIndex = newNext;
-        renderBusRouteOnMap();
         renderBusTimeline(false);
       } else {
         updateSelectedStopBanner();
@@ -1584,7 +1898,11 @@ function upsertVehicle(v) {
     }
 
     if (followSelected) {
-      map.easeTo({ center: [longitude, latitude], duration: 500 });
+      map.easeTo({
+        center: [longitude, latitude],
+        padding: getActiveMapPadding(),
+        duration: 700
+      });
     }
   }
 }
@@ -1615,12 +1933,9 @@ function closeAllDetailSheets() {
   clearRouteFromMap();
   renderStopsLayer();
 
-  busSheet?.classList.remove('open');
-  busSheet?.setAttribute('aria-hidden', 'true');
-  stopSheet?.classList.remove('open');
-  stopSheet?.setAttribute('aria-hidden', 'true');
-  lineSheet?.classList.remove('open');
-  lineSheet?.setAttribute('aria-hidden', 'true');
+  setSheetSnap(busSheet, 'closed');
+  setSheetSnap(stopSheet, 'closed');
+  setSheetSnap(lineSheet, 'closed');
 }
 
 // ==========================================
@@ -1634,7 +1949,6 @@ function selectVehicle(key) {
     const entry = vehicles.get(key);
     if (!entry) return;
 
-    // If current line filter hides this bus, clear the filter so user sees it
     if (filterLine && entry.data?.line?.lineRef !== filterLine.id && entry.data?.line?.publicCode !== filterLine.publicCode) {
       filterLine = null;
       updateFilterUI();
@@ -1652,14 +1966,14 @@ function selectVehicle(key) {
     updateFavoriteButtons();
     renderInlineAlerts(busAlertsBox, getAlertsForLine(entry.data?.line?.lineRef));
 
-    busSheet?.classList.add('open');
-    busSheet?.setAttribute('aria-hidden', 'false');
+    setSheetSnap(busSheet, 'half');
     if (sheetBody) sheetBody.scrollTop = 0;
 
     map.easeTo({
       center: [entry.data.location.longitude, entry.data.location.latitude],
-      zoom: Math.max(map.getZoom(), 12.8),
-      duration: 500
+      zoom: Math.max(map.getZoom(), 13.2),
+      padding: getActiveMapPadding(),
+      duration: 550
     });
 
     loadJourneyForSelectedBus(entry.data.serviceJourney?.id, false);
@@ -1802,15 +2116,32 @@ function renderBusRouteOnMap() {
   if (!activeJourney || !map.isStyleLoaded()) return;
   ensureMapLayers();
 
-  const { lineCoords, calls, nextStopIndex } = activeJourney;
-  map.getSource('route-line').setData(
-    lineCoords.length > 1
-      ? {
-          type: 'FeatureCollection',
-          features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: lineCoords }, properties: {} }]
-        }
-      : { type: 'FeatureCollection', features: [] }
-  );
+  const { lineCoords, cumDist, calls, stopChainage, nextStopIndex, lastBusS } = activeJourney;
+
+  const lineFeatures = [];
+  if (lineCoords.length > 1) {
+    const splitAt = lastBusS !== null
+      ? lastBusS
+      : (stopChainage[Math.max(0, nextStopIndex)] ?? 0);
+    const { passed, remaining } = splitPolylineAtDistance(lineCoords, cumDist, splitAt);
+
+    if (passed.length > 1) {
+      lineFeatures.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: passed },
+        properties: { part: 'passed' }
+      });
+    }
+    if (remaining.length > 1) {
+      lineFeatures.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: remaining },
+        properties: { part: 'remaining' }
+      });
+    }
+  }
+
+  map.getSource('route-line').setData({ type: 'FeatureCollection', features: lineFeatures });
 
   const stopFeatures = calls
     .map((call, idx) => {
@@ -1834,6 +2165,7 @@ function renderBusRouteOnMap() {
 
 function renderBusTimeline(autoScroll) {
   if (!activeJourney || !stopListEl) return;
+  const prevScroll = sheetBody ? sheetBody.scrollTop : 0;
   const { calls, nextStopIndex } = activeJourney;
   const busDelaySec = selectedId && vehicles.has(selectedId) ? vehicles.get(selectedId).data?.delay : null;
 
@@ -1929,6 +2261,8 @@ function renderBusTimeline(autoScroll) {
   if (autoScroll && nextStopIndex > 1) {
     const nextRow = stopListEl.querySelector(`.stop-row[data-index="${nextStopIndex}"]`);
     if (nextRow) nextRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  } else if (sheetBody) {
+    sheetBody.scrollTop = prevScroll;
   }
 }
 
@@ -1947,7 +2281,15 @@ function selectBusRouteStop(idx, panToStop) {
     if (panToStop) {
       followSelected = false;
       updateActionButtons();
-      map.flyTo({ center: [q.longitude, q.latitude], zoom: Math.max(map.getZoom(), 14), duration: 550 });
+      if (isMobileLayout() && activeSheetSnap === 'full') {
+        setSheetSnap(busSheet, 'half');
+      }
+      map.flyTo({
+        center: [q.longitude, q.latitude],
+        zoom: Math.max(map.getZoom(), 14),
+        padding: getActiveMapPadding(),
+        duration: 550
+      });
     }
 
     const isLast = idx === activeJourney.calls.length - 1;
@@ -2102,6 +2444,14 @@ function openStopSheet(stopPlaceId, fallbackName, lngLat) {
     previewPatternIdx: 0
   };
 
+  addRecent({
+    type: 'stop',
+    id: activeStop.id,
+    name: activeStop.name,
+    lat: activeStop.lat,
+    lon: activeStop.lon
+  });
+
   renderStopsLayer();
   updateFavoriteButtons();
 
@@ -2113,12 +2463,16 @@ function openStopSheet(stopPlaceId, fallbackName, lngLat) {
   stopAlertsBox?.classList.add('hidden');
   renderStopLineChips();
 
-  stopSheet?.classList.add('open');
-  stopSheet?.setAttribute('aria-hidden', 'false');
+  setSheetSnap(stopSheet, 'half');
   if (stopSheetBody) stopSheetBody.scrollTop = 0;
 
   if (activeStop.lon && activeStop.lat) {
-    map.easeTo({ center: [activeStop.lon, activeStop.lat], zoom: Math.max(map.getZoom(), 14), duration: 500 });
+    map.easeTo({
+      center: [activeStop.lon, activeStop.lat],
+      zoom: Math.max(map.getZoom(), 14),
+      padding: getActiveMapPadding(),
+      duration: 500
+    });
   }
 
   loadStopBoard(stopPlaceId, false);
@@ -2153,7 +2507,12 @@ async function loadStopBoard(stopPlaceId, silentRefresh) {
       });
       renderStopsLayer();
       if (!silentRefresh) {
-        map.easeTo({ center: [activeStop.lon, activeStop.lat], zoom: Math.max(map.getZoom(), 14), duration: 500 });
+        map.easeTo({
+          center: [activeStop.lon, activeStop.lat],
+          zoom: Math.max(map.getZoom(), 14),
+          padding: getActiveMapPadding(),
+          duration: 500
+        });
       }
     }
 
@@ -2208,6 +2567,7 @@ function renderStopLineChips() {
 
 function renderStopDepartures() {
   if (!departuresListEl || !activeStop) return;
+  const prevScroll = stopSheetBody ? stopSheetBody.scrollTop : 0;
 
   const filtered = activeStop.filterLineId
     ? activeStop.calls.filter((c) => c.serviceJourney?.journeyPattern?.line?.id === activeStop.filterLineId)
@@ -2322,6 +2682,7 @@ function renderStopDepartures() {
 
   departuresListEl.innerHTML = '';
   departuresListEl.appendChild(frag);
+  if (stopSheetBody) stopSheetBody.scrollTop = prevScroll;
 }
 
 async function fetchLineRoutePatterns(lineId, preferStopPlaceId = null) {
@@ -2395,6 +2756,7 @@ async function previewDepartureRoute(call) {
 
     routePreview = { lineCoords, stops, label };
     renderPreviewRouteOnMap();
+    if (isMobileLayout() && activeSheetSnap === 'full') setSheetSnap(stopSheet, 'half');
     fitMapToCoordinates(lineCoords);
 
     const liveMatch = findLiveVehicleByJourneyId(sjId);
@@ -2472,6 +2834,7 @@ function applyStopLinePatternPreview(line, idx) {
 
   routePreview = { lineCoords, stops, label };
   renderPreviewRouteOnMap();
+  if (isMobileLayout() && activeSheetSnap === 'full') setSheetSnap(stopSheet, 'half');
   fitMapToCoordinates(lineCoords);
 
   const controls = activeStop.previewLinePatterns.length > 1
@@ -2538,7 +2901,7 @@ function clearStopRoutePreview() {
 }
 
 // ==========================================
-// LINE DETAIL SHEET (FROM LINES / SEARCH / FAVS / ALERTS)
+// LINE DETAIL SHEET
 // ==========================================
 async function openLineSheet(lineObj) {
   if (!lineObj?.id) return;
@@ -2556,6 +2919,13 @@ async function openLineSheet(lineObj) {
     patternIdx: 0
   };
 
+  addRecent({
+    type: 'line',
+    id: activeLineView.line.id,
+    publicCode: activeLineView.line.publicCode,
+    name: activeLineView.line.name
+  });
+
   if (lineSheetCode) lineSheetCode.textContent = activeLineView.line.publicCode;
   if (lineSheetName) lineSheetName.textContent = activeLineView.line.name || `Linje ${activeLineView.line.publicCode}`;
   if (lineSheetSub) lineSheetSub.textContent = 'Henter full rutetrasé...';
@@ -2567,8 +2937,7 @@ async function openLineSheet(lineObj) {
   renderInlineAlerts(lineAlertsBox, getAlertsForLine(activeLineView.line.id));
   renderLineSheetActiveBuses();
 
-  lineSheet?.classList.add('open');
-  lineSheet?.setAttribute('aria-hidden', 'false');
+  setSheetSnap(lineSheet, 'half');
   if (lineSheetBody) lineSheetBody.scrollTop = 0;
 
   try {
@@ -2599,9 +2968,7 @@ function renderLineSheetActiveBuses() {
   if (!activeLineView || !lineBusesList) return;
   const activeBuses = getActiveBusesForLine(activeLineView.line.id, activeLineView.line.publicCode);
 
-  if (lineActiveCount) {
-    lineActiveCount.textContent = `${activeBuses.length} på veien nå`;
-  }
+  if (lineActiveCount) lineActiveCount.textContent = `${activeBuses.length} på veien nå`;
 
   if (!activeBuses.length) {
     lineBusesList.innerHTML = '<div class="timeline-empty">Ingen aktive Farte-busser på denne linja akkurat nå.</div>';
@@ -2737,17 +3104,154 @@ globalSearchClear?.addEventListener('click', () => {
   globalSearchInput.focus();
 });
 
+async function loadNearbyStopsIntoSearch() {
+  if (!searchResultsBody) return;
+  const statusBox = document.getElementById('nearby-results-wrap');
+  if (statusBox) statusBox.innerHTML = '<div class="timeline-empty">Finner nærmeste Farte-holdeplasser...</div>';
+
+  locateUser(async ([lon, lat]) => {
+    try {
+      const dLat = 0.028;
+      const dLon = 0.055;
+      const data = await queryJourneyPlanner(buildQuaysByBboxQuery(lat - dLat, lat + dLat, lon - dLon, lon + dLon));
+      const byStop = new Map();
+
+      for (const q of data?.quaysByBbox || []) {
+        const farteLines = (q.lines || []).filter(isFarteBusLine);
+        if (!farteLines.length) continue;
+        const spId = q.stopPlace?.id || q.id;
+        const spName = q.stopPlace?.name || q.name;
+        const sLat = q.stopPlace?.latitude ?? q.latitude;
+        const sLon = q.stopPlace?.longitude ?? q.longitude;
+        if (typeof sLat !== 'number' || typeof sLon !== 'number') continue;
+
+        if (!byStop.has(spId)) {
+          byStop.set(spId, {
+            id: spId,
+            name: spName,
+            lat: sLat,
+            lon: sLon,
+            dist: haversineMeters(lat, lon, sLat, sLon),
+            codes: new Set()
+          });
+        }
+        const st = byStop.get(spId);
+        for (const l of farteLines) if (l.publicCode) st.codes.add(l.publicCode);
+      }
+
+      const sorted = Array.from(byStop.values()).sort((a, b) => a.dist - b.dist).slice(0, 8);
+      const wrap = document.getElementById('nearby-results-wrap');
+      if (!wrap) return;
+
+      if (!sorted.length) {
+        wrap.innerHTML = '<div class="timeline-empty">Fant ingen Farte-holdeplasser innen ca. 3 km.</div>';
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      const lbl = document.createElement('div');
+      lbl.className = 'section-label';
+      lbl.textContent = 'Nærmeste holdeplasser';
+      frag.appendChild(lbl);
+
+      const stack = document.createElement('div');
+      stack.className = 'list-stack';
+      for (const s of sorted) {
+        const codes = Array.from(s.codes).sort(compareLineCodes).slice(0, 6).join(', ');
+        const card = document.createElement('div');
+        card.className = 'list-card';
+        card.innerHTML = `
+          <div class="dep-line stop-icon">H</div>
+          <div class="list-card-main">
+            <div class="list-card-title">${escapeHtml(s.name)}</div>
+            <div class="list-card-sub">${escapeHtml(formatDistance(s.dist))}${codes ? ` · Linje ${escapeHtml(codes)}` : ''}</div>
+          </div>
+        `;
+        card.addEventListener('click', () => openStopSheet(s.id, s.name, [s.lon, s.lat]));
+        stack.appendChild(card);
+      }
+      frag.appendChild(stack);
+      wrap.innerHTML = '';
+      wrap.appendChild(frag);
+    } catch (err) {
+      const wrap = document.getElementById('nearby-results-wrap');
+      if (wrap) wrap.innerHTML = `<div class="timeline-empty">Klarte ikke hente holdeplasser: ${escapeHtml(err.message)}</div>`;
+    }
+  });
+}
+
 async function renderSearchResults(rawQuery) {
   if (!searchResultsBody) return;
   const q = rawQuery.trim();
+
   if (!q) {
-    searchResultsBody.innerHTML = '<div class="timeline-empty">Skriv inn navn på holdeplass, linjenummer (f.eks. M1, 323) eller buss-ID for å søke.</div>';
+    const frag = document.createDocumentFragment();
+
+    const nearbyBtn = document.createElement('button');
+    nearbyBtn.className = 'nearby-btn';
+    nearbyBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+      </svg>
+      <span>Finn nærmeste Farte-holdeplasser</span>
+    `;
+    nearbyBtn.addEventListener('click', loadNearbyStopsIntoSearch);
+    frag.appendChild(nearbyBtn);
+
+    const nearbyWrap = document.createElement('div');
+    nearbyWrap.id = 'nearby-results-wrap';
+    frag.appendChild(nearbyWrap);
+
+    if (recentItems.length) {
+      const lbl = document.createElement('div');
+      lbl.className = 'section-label';
+      lbl.textContent = 'Sist besøkt';
+      frag.appendChild(lbl);
+
+      const stack = document.createElement('div');
+      stack.className = 'list-stack';
+      for (const item of recentItems) {
+        const card = document.createElement('div');
+        card.className = 'list-card';
+        if (item.type === 'stop') {
+          card.innerHTML = `
+            <div class="dep-line stop-icon">H</div>
+            <div class="list-card-main">
+              <div class="list-card-title">${escapeHtml(item.name)}</div>
+              <div class="list-card-sub">Holdeplass</div>
+            </div>
+          `;
+          card.addEventListener('click', () => {
+            openStopSheet(item.id, item.name, item.lon && item.lat ? [item.lon, item.lat] : null);
+          });
+        } else {
+          card.innerHTML = `
+            <div class="dep-line">${escapeHtml(item.publicCode || '?')}</div>
+            <div class="list-card-main">
+              <div class="list-card-title">${escapeHtml(item.name || `Linje ${item.publicCode}`)}</div>
+              <div class="list-card-sub">Farte-linje</div>
+            </div>
+          `;
+          card.addEventListener('click', () => openLineSheet(item));
+        }
+        stack.appendChild(card);
+      }
+      frag.appendChild(stack);
+    } else {
+      const hint = document.createElement('div');
+      hint.className = 'timeline-empty';
+      hint.textContent = 'Søk på holdeplasser i Telemark, linjenummer (f.eks. M1, 323) eller buss-ID.';
+      frag.appendChild(hint);
+    }
+
+    searchResultsBody.innerHTML = '';
+    searchResultsBody.appendChild(frag);
     return;
   }
 
   const ql = q.toLowerCase();
 
-  // 1. Live buses matching ID or line code
   const matchingBuses = [];
   for (const [key, entry] of vehicles.entries()) {
     const cid = getCleanVehicleId(entry.data).toLowerCase();
@@ -2758,7 +3262,6 @@ async function renderSearchResults(rawQuery) {
     }
   }
 
-  // 2. Farte lines matching code or name
   const matchingLines = Array.from(allFarteLines.values())
     .filter((l) =>
       String(l.publicCode || '').toLowerCase().includes(ql) ||
@@ -2772,7 +3275,6 @@ async function renderSearchResults(rawQuery) {
     })
     .slice(0, 12);
 
-  // 3. Stops via Entur Geocoder API (Telemark bbox)
   let matchingStops = [];
   if (q.length >= 2) {
     if (searchAbortController) searchAbortController.abort();
@@ -2914,6 +3416,7 @@ linesModeAllBtn?.addEventListener('click', () => {
 
 function renderLinesDrawer() {
   if (!linesListBody) return;
+  const prevScroll = linesListBody.scrollTop;
   const q = (linesSearchInput?.value || '').trim().toLowerCase();
 
   const items = Array.from(allFarteLines.values()).map((line) => ({
@@ -2934,9 +3437,7 @@ function renderLinesDrawer() {
       return String(line.publicCode).toLowerCase().includes(q) || String(line.name).toLowerCase().includes(q);
     })
     .sort((a, b) => {
-      if (linesShowOnlyActive && b.activeCount !== a.activeCount) {
-        return b.activeCount - a.activeCount;
-      }
+      if (linesShowOnlyActive && b.activeCount !== a.activeCount) return b.activeCount - a.activeCount;
       return compareLineCodes(a.line.publicCode, b.line.publicCode);
     });
 
@@ -2986,6 +3487,7 @@ function renderLinesDrawer() {
 
   linesListBody.innerHTML = '';
   linesListBody.appendChild(stack);
+  linesListBody.scrollTop = prevScroll;
 }
 
 // Favorites Drawer
@@ -3034,8 +3536,7 @@ function renderFavoritesDrawer() {
       card.appendChild(main);
       card.appendChild(star);
       card.addEventListener('click', () => {
-        const coords = stop.lon && stop.lat ? [stop.lon, stop.lat] : null;
-        openStopSheet(stop.id, stop.name, coords);
+        openStopSheet(stop.id, stop.name, stop.lon && stop.lat ? [stop.lon, stop.lat] : null);
       });
       stack.appendChild(card);
     }
@@ -3095,6 +3596,27 @@ function renderFavoritesDrawer() {
 // Alerts Drawer
 function renderAlertsDrawer() {
   if (!alertsBody) return;
+
+  if (alertsLoadError) {
+    if (alertsSummary) alertsSummary.textContent = 'Kunne ikke laste avvik';
+    alertsBody.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'timeline-empty';
+    box.textContent = 'Klarte ikke hente avviksmeldinger fra Entur akkurat nå.';
+    const retry = document.createElement('button');
+    retry.className = 'action-btn';
+    retry.style.marginTop = '10px';
+    retry.textContent = 'Prøv igjen';
+    retry.addEventListener('click', () => {
+      alertsLoadError = false;
+      alertsBody.innerHTML = '<div class="timeline-empty">Henter avviksmeldinger...</div>';
+      loadFarteAlerts();
+    });
+    alertsBody.appendChild(box);
+    alertsBody.appendChild(retry);
+    return;
+  }
+
   if (alertsSummary) {
     alertsSummary.textContent = activeAlerts.length
       ? `${activeAlerts.length} aktiv${activeAlerts.length === 1 ? 't avvik' : 'e avvik'} hos Farte`
@@ -3176,7 +3698,11 @@ function renderPreviewRouteOnMap() {
     lineCoords.length > 1
       ? {
           type: 'FeatureCollection',
-          features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: lineCoords }, properties: {} }]
+          features: [{
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: lineCoords },
+            properties: { part: 'remaining' }
+          }]
         }
       : { type: 'FeatureCollection', features: [] }
   );
@@ -3205,13 +3731,10 @@ function fitMapToCoordinates(coords) {
     if (lat > maxLat) maxLat = lat;
   }
 
-  const isDesktop = window.innerWidth >= 720;
   map.fitBounds(
     [[minLon, minLat], [maxLon, maxLat]],
     {
-      padding: isDesktop
-        ? { top: 70, bottom: 80, left: 450, right: 70 }
-        : { top: 70, bottom: Math.round(window.innerHeight * 0.48), left: 36, right: 36 },
+      padding: getActiveMapPadding(),
       maxZoom: 14.5,
       duration: 650
     }
@@ -3360,10 +3883,8 @@ setInterval(() => {
 setInterval(() => {
   if (activeJourney?.calls?.length && selectedId && vehicles.has(selectedId)) {
     const newNext = computeNextStopFromGps(activeJourney, vehicles.get(selectedId).data);
-    if (newNext !== activeJourney.nextStopIndex) {
-      activeJourney.nextStopIndex = newNext;
-      renderBusRouteOnMap();
-    }
+    activeJourney.nextStopIndex = newNext;
+    renderBusRouteOnMap();
     renderBusTimeline(false);
   }
   if (activeStop?.calls?.length) renderStopDepartures();
