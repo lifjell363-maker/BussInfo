@@ -3,26 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0f1115">
+  <meta name="theme-color" content="#0c0e13">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="BussInfo">
   <title>Telemark BussInfo</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="manifest.json?v=8">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <div id="map"></div>
 
   <header class="top-bar">
     <div class="top-left">
-      <div class="status-pill" id="status-pill">
+      <button class="status-pill" id="status-pill" title="Åpne Telemark-oversikt og innstillinger">
         <span class="status-dot" id="status-dot"></span>
         <span class="status-text" id="status-text">Kobler til Entur...</span>
-      </div>
+      </button>
       <div class="active-filter-pill hidden" id="active-filter-pill">
         <span id="active-filter-text">Filter</span>
         <button class="filter-clear-btn" id="active-filter-clear" aria-label="Fjern filter">
@@ -34,15 +34,26 @@
       </div>
     </div>
 
-    <button class="icon-btn" id="theme-btn" aria-label="Bytt tema" title="Bytt mørkt/lyst kart">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="4"></circle>
-        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-      </svg>
-    </button>
+    <div class="top-right">
+      <button class="icon-btn badge-host" id="alerts-top-btn" aria-label="Trafikkavvik" title="Trafikkavvik i Telemark">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <span class="top-badge hidden" id="alerts-top-badge">0</span>
+      </button>
+      <button class="icon-btn" id="theme-btn" aria-label="Bytt tema" title="Bytt mørkt/lyst kart">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+      </button>
+    </div>
   </header>
 
   <div class="error-banner hidden" id="error-banner"></div>
+  <div class="toast-banner hidden" id="toast-banner"></div>
 
   <div class="map-controls" id="map-controls">
     <button class="icon-btn" id="delayed-filter-btn" aria-label="Kun forsinkede busser" title="Vis kun forsinkede busser (3+ min)">
@@ -59,14 +70,14 @@
         <path d="M9 7v4M15 7v4M9 9h6"></path>
       </svg>
     </button>
-    <button class="icon-btn" id="center-btn" aria-label="Vis hele Telemark" title="Vis hele Telemark">
+    <button class="icon-btn" id="center-btn" aria-label="Til startområde" title="Til startområde / hele Telemark">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
         <line x1="9" y1="3" x2="9" y2="18"></line>
         <line x1="15" y1="6" x2="15" y2="21"></line>
       </svg>
     </button>
-    <button class="icon-btn" id="gps-btn" aria-label="Min posisjon" title="Min posisjon">
+    <button class="icon-btn" id="gps-btn" aria-label="Min posisjon" title="Sentrer på min posisjon">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"></circle>
         <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
@@ -84,12 +95,15 @@
       </svg>
       <span>Kart</span>
     </button>
-    <button class="nav-btn" data-tab="search">
+    <button class="nav-btn" data-tab="fleet">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="11" cy="11" r="7"></circle>
-        <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        <rect x="4" y="4" width="16" height="13" rx="3"></rect>
+        <path d="M4 11h16"></path>
+        <circle cx="8" cy="14" r="1"></circle>
+        <circle cx="16" cy="14" r="1"></circle>
+        <path d="M7 17v2M17 17v2"></path>
       </svg>
-      <span>Søk</span>
+      <span>Flåte</span>
     </button>
     <button class="nav-btn" data-tab="lines">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -99,31 +113,30 @@
       </svg>
       <span>Linjer</span>
     </button>
+    <button class="nav-btn" data-tab="search">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+      </svg>
+      <span>Søk</span>
+    </button>
     <button class="nav-btn" data-tab="favorites">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
       </svg>
       <span>Favoritter</span>
     </button>
-    <button class="nav-btn" data-tab="alerts">
-      <span class="nav-icon-wrap">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-          <line x1="12" y1="9" x2="12" y2="13"></line>
-          <line x1="12" y1="17" x2="12.01" y2="17"></line>
-        </svg>
-        <span class="nav-badge hidden" id="alerts-badge">0</span>
-      </span>
-      <span>Avvik</span>
-    </button>
   </nav>
 
-  <!-- Tab Drawer: Search -->
-  <aside class="drawer-sheet" id="drawer-search" aria-hidden="true">
+  <!-- Drawer: Fleet ("Alle busser nå") -->
+  <aside class="drawer-sheet" id="drawer-fleet" aria-hidden="true">
     <div class="sheet-top">
       <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
-        <h2>Søk i Telemark</h2>
+        <div>
+          <h2>Aktive Farte-busser</h2>
+          <p class="sheet-subline" id="fleet-summary">Henter flåte...</p>
+        </div>
         <button class="close-btn drawer-close" aria-label="Lukk">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -131,19 +144,17 @@
           </svg>
         </button>
       </div>
-      <div class="search-input-wrap">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7"></circle>
-          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
-        </svg>
-        <input type="search" id="global-search-input" placeholder="Holdeplass, linje (M1, 323) eller buss-ID..." autocomplete="off">
-        <button class="clear-input-btn hidden" id="global-search-clear" aria-label="Tøm søk">Tøm</button>
+      <div class="segment-row four-cols" id="fleet-sort-row">
+        <button class="seg-btn active" data-sort="delay">Forsinket</button>
+        <button class="seg-btn" data-sort="line">Linje</button>
+        <button class="seg-btn" data-sort="speed">Fart</button>
+        <button class="seg-btn" data-sort="id">Bussnr.</button>
       </div>
     </div>
-    <div class="sheet-body" id="search-results-body"></div>
+    <div class="sheet-body" id="fleet-list-body"></div>
   </aside>
 
-  <!-- Tab Drawer: Lines -->
+  <!-- Drawer: Lines & Multi-Line Filter -->
   <aside class="drawer-sheet" id="drawer-lines" aria-hidden="true">
     <div class="sheet-top">
       <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
@@ -170,20 +181,50 @@
         <button class="seg-btn active" id="lines-mode-active">Aktive nå</button>
         <button class="seg-btn" id="lines-mode-all">Alle linjer</button>
       </div>
+      <div class="filter-tools-row">
+        <button class="mini-btn" id="lines-fav-filter-btn">Kun favorittlinjer</button>
+        <button class="mini-btn" id="lines-draw-routes-btn">Tegn filtrerte ruter</button>
+        <button class="mini-btn hidden" id="lines-clear-filter-btn">Nullstill</button>
+      </div>
     </div>
     <div class="sheet-body" id="lines-list-body">
       <div class="timeline-empty">Henter Farte-linjer fra Entur...</div>
     </div>
   </aside>
 
-  <!-- Tab Drawer: Favorites -->
+  <!-- Drawer: Search -->
+  <aside class="drawer-sheet" id="drawer-search" aria-hidden="true">
+    <div class="sheet-top">
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
+      <div class="drawer-header">
+        <h2>Søk i Telemark</h2>
+        <button class="close-btn drawer-close" aria-label="Lukk">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="search-input-wrap">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <input type="search" id="global-search-input" placeholder="Bussnummer (1171), linje (M1) eller holdeplass..." autocomplete="off">
+        <button class="clear-input-btn hidden" id="global-search-clear" aria-label="Tøm søk">Tøm</button>
+      </div>
+    </div>
+    <div class="sheet-body" id="search-results-body"></div>
+  </aside>
+
+  <!-- Drawer: Favorites -->
   <aside class="drawer-sheet" id="drawer-favorites" aria-hidden="true">
     <div class="sheet-top">
       <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
         <div>
           <h2>Favoritter</h2>
-          <p class="sheet-subline">Lagres lokalt på denne enheten</p>
+          <p class="sheet-subline">Busser, linjer og holdeplasser på denne enheten</p>
         </div>
         <button class="close-btn drawer-close" aria-label="Lukk">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -196,7 +237,7 @@
     <div class="sheet-body" id="favorites-body"></div>
   </aside>
 
-  <!-- Tab Drawer: Alerts -->
+  <!-- Drawer: Alerts -->
   <aside class="drawer-sheet" id="drawer-alerts" aria-hidden="true">
     <div class="sheet-top">
       <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
@@ -218,7 +259,47 @@
     </div>
   </aside>
 
-  <!-- Detail Sheet: Bus -->
+  <!-- Drawer: Telemark Live Stats & Settings -->
+  <aside class="drawer-sheet" id="drawer-stats" aria-hidden="true">
+    <div class="sheet-top">
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
+      <div class="drawer-header">
+        <div>
+          <h2>Telemark-oversikt</h2>
+          <p class="sheet-subline">Live nøkkeltall og kartinnstillinger</p>
+        </div>
+        <button class="close-btn" id="stats-close" aria-label="Lukk">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="sheet-body">
+      <div id="stats-body"></div>
+
+      <div class="section-label">Fargekoding på kartet</div>
+      <div class="segment-row">
+        <button class="seg-btn active" id="color-mode-delay">Forsinkelse</button>
+        <button class="seg-btn" id="color-mode-type">Linjetype</button>
+      </div>
+
+      <div class="section-label">Startområde på kartet</div>
+      <div class="sheet-actions" style="margin-top: 0;">
+        <button class="action-btn" id="save-home-btn">Lagre nåværende utsnitt</button>
+        <button class="action-btn" id="reset-home-btn">Hele Telemark</button>
+      </div>
+
+      <div class="section-label">iPhone hjemskjerm-ikon</div>
+      <div class="timeline-empty" style="margin-bottom: 8px;">
+        iPhone krever en PNG-fil (<code>icon-180.png</code>) i repoet for å vise skarpt app-ikon på hjemskjermen.
+      </div>
+      <button class="action-btn" id="download-icon-btn" style="width: 100%;">Last ned icon-180.png</button>
+    </div>
+  </aside>
+
+  <!-- Detail Sheet: Bus (Compact info first, route & stops on demand) -->
   <aside class="info-sheet" id="bus-sheet" aria-hidden="true">
     <div class="sheet-top sheet-draggable">
       <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
@@ -235,13 +316,20 @@
           </div>
         </div>
         <div class="header-btns">
-          <button class="star-btn" id="bus-fav-btn" aria-label="Lagre favorittlinje" title="Lagre som favorittlinje">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button class="icon-mini-btn" id="bus-share-btn" aria-label="Del buss" title="Kopier / del direktelenke til denne bussen">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <polyline points="16 6 12 2 8 6"></polyline>
+              <line x1="12" y1="2" x2="12" y2="15"></line>
+            </svg>
+          </button>
+          <button class="star-btn" id="bus-fav-btn" aria-label="Lagre favorittbuss" title="Lagre dette bussnummeret som favoritt">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
             </svg>
           </button>
           <button class="close-btn" id="sheet-close" aria-label="Lukk">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -249,18 +337,33 @@
         </div>
       </div>
 
-      <div class="sheet-actions">
-        <button class="action-btn" id="follow-btn">Følg buss</button>
-        <button class="action-btn" id="isolate-btn">Isoler buss</button>
+      <div class="sheet-actions three-cols">
+        <button class="action-btn" id="bus-route-toggle-btn">Vis rute og stopp</button>
+        <button class="action-btn" id="follow-btn">Følg</button>
+        <button class="action-btn" id="isolate-btn">Isoler</button>
       </div>
     </div>
 
     <div class="sheet-body" id="sheet-body">
       <div class="inline-alerts hidden" id="bus-alerts-box"></div>
 
+      <div class="compact-stops-card" id="bus-compact-stops">
+        <div class="compact-stop-line">
+          <span class="compact-label">Neste stopp</span>
+          <span class="compact-value" id="compact-next-stop">Henter...</span>
+        </div>
+        <div class="compact-stop-line">
+          <span class="compact-label">Endestopp</span>
+          <span class="compact-value" id="compact-end-stop">--</span>
+        </div>
+        <div class="progress-bar-track" style="margin: 8px 0 0;">
+          <div class="progress-bar-fill" id="progress-bar-fill"></div>
+        </div>
+      </div>
+
       <div class="info-grid">
         <div class="info-card">
-          <span class="info-label">Buss-ID</span>
+          <span class="info-label">Bussnummer</span>
           <span class="info-value" id="info-vehicle-id">--</span>
         </div>
         <div class="info-card">
@@ -268,27 +371,26 @@
           <span class="info-value" id="info-speed">--</span>
         </div>
         <div class="info-card">
+          <span class="info-label">Status</span>
+          <span class="info-value" id="info-motion">--</span>
+        </div>
+        <div class="info-card">
           <span class="info-label">Retning</span>
           <span class="info-value" id="info-bearing">--</span>
         </div>
-        <div class="info-card">
-          <span class="info-label">Fremdrift</span>
+        <div class="info-card full-width">
+          <span class="info-label">Fremdrift langs ruta</span>
           <span class="info-value" id="info-progress">--</span>
         </div>
       </div>
 
-      <section class="timeline-section">
+      <section class="timeline-section hidden" id="bus-route-section">
         <div class="timeline-header">
           <h3>Holdeplasser langs ruta</h3>
           <span class="timeline-hint" id="timeline-status">Henter rute...</span>
         </div>
 
-        <div class="progress-bar-track">
-          <div class="progress-bar-fill" id="progress-bar-fill"></div>
-        </div>
-
         <div class="selected-stop-banner hidden" id="selected-stop-banner"></div>
-
         <div class="stop-list" id="stop-list"></div>
       </section>
 
@@ -312,13 +414,20 @@
           </div>
         </div>
         <div class="header-btns">
+          <button class="icon-mini-btn" id="stop-share-btn" aria-label="Del holdeplass" title="Kopier / del lenke">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <polyline points="16 6 12 2 8 6"></polyline>
+              <line x1="12" y1="2" x2="12" y2="15"></line>
+            </svg>
+          </button>
           <button class="star-btn" id="stop-fav-btn" aria-label="Lagre favorittholdeplass" title="Lagre som favorittholdeplass">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
             </svg>
           </button>
           <button class="close-btn" id="stop-sheet-close" aria-label="Lukk">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -353,13 +462,20 @@
           </div>
         </div>
         <div class="header-btns">
+          <button class="icon-mini-btn" id="line-share-btn" aria-label="Del linje" title="Kopier / del lenke">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <polyline points="16 6 12 2 8 6"></polyline>
+              <line x1="12" y1="2" x2="12" y2="15"></line>
+            </svg>
+          </button>
           <button class="star-btn" id="line-fav-btn" aria-label="Lagre favorittlinje" title="Lagre som favorittlinje">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
             </svg>
           </button>
           <button class="close-btn" id="line-sheet-close" aria-label="Lukk">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -368,7 +484,7 @@
       </div>
 
       <div class="sheet-actions">
-        <button class="action-btn" id="line-filter-map-btn">Filtrer kartet på linja</button>
+        <button class="action-btn" id="line-filter-map-btn">Legg til i kartfilter</button>
       </div>
       <div class="route-preview-controls" id="line-dir-controls"></div>
     </div>
@@ -392,6 +508,6 @@
   </aside>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
