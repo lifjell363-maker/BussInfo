@@ -116,11 +116,17 @@ body {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.12s ease, background 0.15s ease;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
 .icon-btn:active {
   transform: scale(0.94);
+}
+
+.icon-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 /* Map controls */
@@ -154,7 +160,7 @@ body {
   display: none !important;
 }
 
-/* Bus markers (do NOT set position: relative here — MapLibre manages position: absolute) */
+/* Bus markers (MapLibre manages position: absolute) */
 .bus-marker {
   width: 38px;
   height: 38px;
@@ -264,8 +270,8 @@ body {
   color: var(--text-muted);
 }
 
-/* Bottom sheet */
-.bus-sheet {
+/* Bottom / side sheets */
+.info-sheet {
   position: fixed;
   left: 0;
   right: 0;
@@ -278,20 +284,20 @@ body {
   border-top: 1px solid var(--border);
   border-radius: 20px 20px 0 0;
   box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.45);
-  transform: translateY(105%);
+  transform: translateY(108%);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.bus-sheet.open {
+.info-sheet.open {
   transform: translateY(0);
 }
 
 @media (min-width: 720px) {
-  .bus-sheet {
+  .info-sheet {
     left: 16px;
     right: auto;
     bottom: 16px;
-    width: 400px;
+    width: 410px;
     max-height: calc(100vh - 88px);
     border: 1px solid var(--border);
     border-radius: 18px;
@@ -332,9 +338,10 @@ body {
   min-width: 0;
 }
 
-.line-badge {
+.line-badge,
+.stop-badge {
   flex-shrink: 0;
-  min-width: 48px;
+  min-width: 46px;
   height: 42px;
   padding: 0 10px;
   border-radius: 10px;
@@ -345,6 +352,12 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.stop-badge {
+  background: var(--card);
+  color: var(--accent);
+  border: 2px solid var(--accent);
 }
 
 .sheet-title-text {
@@ -361,7 +374,7 @@ body {
 }
 
 .sheet-subline {
-  margin: 2px 0 5px;
+  margin: 2px 0 4px;
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -527,11 +540,27 @@ body {
   background: rgba(59, 130, 246, 0.14);
   border: 1px solid rgba(59, 130, 246, 0.35);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .selected-stop-banner strong {
   color: var(--text);
+}
+
+.banner-link-btn {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .stop-list {
@@ -689,6 +718,227 @@ body {
   background: var(--card);
   color: var(--text-muted);
   font-size: 12px;
+}
+
+/* Stop sheet: lines bar & route preview */
+.stop-lines-bar {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.line-chip {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.line-chip:hover {
+  background: var(--card-hover);
+}
+
+.line-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.route-preview-bar {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.13);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.route-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-preview-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-preview-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mini-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* Stop sheet: departures list */
+.departures-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dep-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.dep-card:hover {
+  background: var(--card-hover);
+}
+
+.dep-card.active-route {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.dep-line {
+  flex-shrink: 0;
+  min-width: 40px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dep-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dep-dest {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dep-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.rt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.rt-pill.live {
+  color: var(--ok);
+}
+
+.rt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.dep-right {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.dep-time-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dep-countdown {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.dep-clock {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dep-delay {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dep-delay.late {
+  color: var(--warn);
+}
+
+.dep-delay.very-late {
+  color: var(--danger);
+}
+
+.jump-bus-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: none;
+  background: var(--ok);
+  color: #052e16;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.jump-bus-btn:hover {
+  filter: brightness(1.06);
 }
 
 .raw-section {
