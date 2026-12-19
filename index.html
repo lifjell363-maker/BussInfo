@@ -2,7 +2,7 @@
 <html lang="no" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0f1115">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <div id="map"></div>
@@ -44,7 +44,7 @@
 
   <div class="error-banner hidden" id="error-banner"></div>
 
-  <div class="map-controls">
+  <div class="map-controls" id="map-controls">
     <button class="icon-btn" id="delayed-filter-btn" aria-label="Kun forsinkede busser" title="Vis kun forsinkede busser (3+ min)">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="9"></circle>
@@ -121,7 +121,7 @@
   <!-- Tab Drawer: Search -->
   <aside class="drawer-sheet" id="drawer-search" aria-hidden="true">
     <div class="sheet-top">
-      <div class="sheet-handle"></div>
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
         <h2>Søk i Telemark</h2>
         <button class="close-btn drawer-close" aria-label="Lukk">
@@ -136,19 +136,17 @@
           <circle cx="11" cy="11" r="7"></circle>
           <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
         </svg>
-        <input type="search" id="global-search-input" placeholder="Holdeplass, linjenr. (M1, 323) eller buss-ID..." autocomplete="off">
+        <input type="search" id="global-search-input" placeholder="Holdeplass, linje (M1, 323) eller buss-ID..." autocomplete="off">
         <button class="clear-input-btn hidden" id="global-search-clear" aria-label="Tøm søk">Tøm</button>
       </div>
     </div>
-    <div class="sheet-body" id="search-results-body">
-      <div class="timeline-empty">Skriv inn navn på holdeplass, linjenummer eller buss-ID for å søke.</div>
-    </div>
+    <div class="sheet-body" id="search-results-body"></div>
   </aside>
 
   <!-- Tab Drawer: Lines -->
   <aside class="drawer-sheet" id="drawer-lines" aria-hidden="true">
     <div class="sheet-top">
-      <div class="sheet-handle"></div>
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
         <div>
           <h2>Farte-linjer</h2>
@@ -181,7 +179,7 @@
   <!-- Tab Drawer: Favorites -->
   <aside class="drawer-sheet" id="drawer-favorites" aria-hidden="true">
     <div class="sheet-top">
-      <div class="sheet-handle"></div>
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
         <div>
           <h2>Favoritter</h2>
@@ -201,7 +199,7 @@
   <!-- Tab Drawer: Alerts -->
   <aside class="drawer-sheet" id="drawer-alerts" aria-hidden="true">
     <div class="sheet-top">
-      <div class="sheet-handle"></div>
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="drawer-header">
         <div>
           <h2>Trafikkavvik i Telemark</h2>
@@ -222,8 +220,8 @@
 
   <!-- Detail Sheet: Bus -->
   <aside class="info-sheet" id="bus-sheet" aria-hidden="true">
-    <div class="sheet-top">
-      <div class="sheet-handle"></div>
+    <div class="sheet-top sheet-draggable">
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-header">
         <div class="sheet-title-group">
           <span class="line-badge" id="sheet-line">--</span>
@@ -303,8 +301,8 @@
 
   <!-- Detail Sheet: Stop -->
   <aside class="info-sheet" id="stop-sheet" aria-hidden="true">
-    <div class="sheet-top">
-      <div class="sheet-handle"></div>
+    <div class="sheet-top sheet-draggable">
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-header">
         <div class="sheet-title-group">
           <span class="stop-badge">H</span>
@@ -344,8 +342,8 @@
 
   <!-- Detail Sheet: Line Overview -->
   <aside class="info-sheet" id="line-sheet" aria-hidden="true">
-    <div class="sheet-top">
-      <div class="sheet-handle"></div>
+    <div class="sheet-top sheet-draggable">
+      <div class="sheet-handle-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-header">
         <div class="sheet-title-group">
           <span class="line-badge" id="line-sheet-code">--</span>
@@ -394,6 +392,6 @@
   </aside>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
