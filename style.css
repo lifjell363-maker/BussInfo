@@ -3,6 +3,7 @@
   --surface: rgba(20, 24, 31, 0.94);
   --surface-solid: #161a22;
   --card: #1e2430;
+  --card-hover: #252c3b;
   --border: rgba(255, 255, 255, 0.1);
   --text: #f3f5f8;
   --text-muted: #98a2b3;
@@ -19,6 +20,7 @@
   --surface: rgba(255, 255, 255, 0.95);
   --surface-solid: #ffffff;
   --card: #f2f4f7;
+  --card-hover: #e6eaf0;
   --border: rgba(15, 23, 42, 0.12);
   --text: #0f172a;
   --text-muted: #475569;
@@ -121,7 +123,7 @@ body {
   transform: scale(0.94);
 }
 
-/* Map controls (bottom-right for thumb reach) */
+/* Map controls */
 .map-controls {
   position: fixed;
   right: 12px;
@@ -152,7 +154,7 @@ body {
   display: none !important;
 }
 
-/* Bus markers */
+/* Bus markers (do NOT set position: relative here — MapLibre manages position: absolute) */
 .bus-marker {
   width: 38px;
   height: 38px;
@@ -160,6 +162,12 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.bus-marker.hidden-bus {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .bus-arrow-wrap {
@@ -210,7 +218,7 @@ body {
 }
 
 .bus-marker.selected {
-  z-index: 5;
+  z-index: 6;
 }
 
 .bus-marker.selected .bus-badge {
@@ -229,6 +237,33 @@ body {
   box-shadow: 0 0 0 6px rgba(59, 130, 246, 0.28);
 }
 
+/* MapLibre popup styling */
+.maplibregl-popup-content {
+  background: var(--surface-solid) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border);
+  border-radius: 10px !important;
+  padding: 8px 12px !important;
+  box-shadow: var(--shadow) !important;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: var(--surface-solid) !important;
+  border-bottom-color: var(--surface-solid) !important;
+}
+
+.stop-popup-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.stop-popup-meta {
+  color: var(--text-muted);
+}
+
 /* Bottom sheet */
 .bus-sheet {
   position: fixed;
@@ -236,12 +271,12 @@ body {
   right: 0;
   bottom: 0;
   z-index: 20;
-  max-height: 75vh;
-  overflow-y: auto;
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
   background: var(--surface-solid);
   border-top: 1px solid var(--border);
   border-radius: 20px 20px 0 0;
-  padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
   box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.45);
   transform: translateY(105%);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -256,11 +291,23 @@ body {
     left: 16px;
     right: auto;
     bottom: 16px;
-    width: 390px;
+    width: 400px;
+    max-height: calc(100vh - 88px);
     border: 1px solid var(--border);
     border-radius: 18px;
-    padding-bottom: 18px;
   }
+}
+
+.sheet-top {
+  flex-shrink: 0;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
 }
 
 .sheet-handle {
@@ -268,14 +315,14 @@ body {
   height: 4px;
   border-radius: 999px;
   background: var(--border);
-  margin: 0 auto 12px;
+  margin: 0 auto 10px;
 }
 
 .sheet-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .sheet-title-group {
@@ -288,7 +335,7 @@ body {
 .line-badge {
   flex-shrink: 0;
   min-width: 48px;
-  height: 40px;
+  height: 42px;
   padding: 0 10px;
   border-radius: 10px;
   background: var(--accent);
@@ -305,12 +352,25 @@ body {
 }
 
 .sheet-title-text h2 {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sheet-subline {
+  margin: 2px 0 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet-subline:empty {
+  display: none;
 }
 
 .sheet-meta {
@@ -363,19 +423,19 @@ body {
 }
 
 .sheet-actions {
-  margin: 14px 0;
+  margin-top: 12px;
   display: flex;
   gap: 8px;
 }
 
 .action-btn {
   flex: 1;
-  height: 40px;
+  height: 38px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
@@ -397,10 +457,10 @@ body {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .info-label {
@@ -416,13 +476,223 @@ body {
   word-break: break-word;
 }
 
-.info-value.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+/* Route timeline */
+.timeline-section {
+  margin-top: 16px;
+}
+
+.timeline-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.timeline-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.timeline-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.progress-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--card);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--ok);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.selected-stop-banner {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.selected-stop-banner strong {
+  color: var(--text);
+}
+
+.stop-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.stop-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px 9px 26px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.stop-row:hover {
+  background: var(--card);
+}
+
+.stop-row.selected {
+  background: var(--card-hover);
+}
+
+.stop-row::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+
+.stop-row:first-child::before {
+  top: 50%;
+}
+
+.stop-row:last-child::before {
+  bottom: 50%;
+}
+
+.stop-row.passed::before {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+.stop-dot {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface-solid);
+  border: 2px solid var(--accent);
+  z-index: 1;
+}
+
+.stop-row.passed .stop-dot {
+  border-color: #64748b;
+  background: #64748b;
+  width: 8px;
+  height: 8px;
+  left: 8px;
+}
+
+.stop-row.next .stop-dot {
+  width: 12px;
+  height: 12px;
+  left: 6px;
+  background: var(--ok);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25);
+}
+
+.stop-row.selected .stop-dot {
+  background: var(--warn);
+  border-color: #ffffff;
+}
+
+.stop-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.stop-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stop-row.passed .stop-name {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.stop-row.next .stop-name {
+  color: var(--ok);
+}
+
+.stop-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stop-times {
+  flex-shrink: 0;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.stop-clock {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-row.passed .stop-clock {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.stop-eta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stop-eta.late {
+  color: var(--warn);
+}
+
+.stop-eta.very-late {
+  color: var(--danger);
+}
+
+.stop-eta.cancelled {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.timeline-empty {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text-muted);
   font-size: 12px;
 }
 
 .raw-section {
-  margin-top: 14px;
+  margin-top: 16px;
   border-top: 1px solid var(--border);
   padding-top: 10px;
 }
