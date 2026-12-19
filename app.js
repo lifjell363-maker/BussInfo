@@ -53,53 +53,55 @@ const VEHICLES_SUBSCRIPTION = `
   }
 `;
 
-const SERVICE_JOURNEY_QUERY = `
-  query GetServiceJourney($id: String!, $date: Date!) {
-    serviceJourney(id: $id) {
-      id
-      line {
+function buildServiceJourneyQuery(journeyId, dateStr) {
+  return `
+    query GetServiceJourney {
+      serviceJourney(id: ${JSON.stringify(journeyId)}) {
         id
-        publicCode
-        name
-      }
-      journeyPattern {
-        pointsOnLink {
-          points
-        }
-      }
-      estimatedCalls(date: $date) {
-        realtime
-        cancellation
-        aimedArrivalTime
-        expectedArrivalTime
-        aimedDepartureTime
-        expectedDepartureTime
-        destinationDisplay {
-          frontText
-        }
-        quay {
+        line {
           id
-          name
           publicCode
-          latitude
-          longitude
-          stopPlace {
+          name
+        }
+        journeyPattern {
+          pointsOnLink {
+            points
+          }
+        }
+        estimatedCalls(date: ${JSON.stringify(dateStr)}) {
+          realtime
+          cancellation
+          aimedArrivalTime
+          expectedArrivalTime
+          aimedDepartureTime
+          expectedDepartureTime
+          destinationDisplay {
+            frontText
+          }
+          quay {
             id
             name
+            publicCode
+            latitude
+            longitude
+            stopPlace {
+              id
+              name
+            }
           }
         }
       }
     }
-  }
-`;
+  `;
+}
 
 // State
-const vehicles = new Map(); // key -> { data, marker, el, arrowWrap, badge, prevGps, calcSpeedKmh }
-const journeyCache = new Map(); // journeyId -> { fetchedAt, data }
+const vehicles = new Map();
+const journeyCache = new Map();
 let selectedId = null;
 let followSelected = false;
 let isolateSelected = false;
-let activeJourney = null; // { journeyId, lineCoords, calls, nextStopIndex }
+let activeJourney = null;
 let selectedStopIndex = null;
 let journeyRefreshTimer = null;
 let stopPopup = null;
@@ -137,6 +139,29 @@ const progressBarFill = document.getElementById('progress-bar-fill');
 const selectedStopBanner = document.getElementById('selected-stop-banner');
 const stopListEl = document.getElementById('stop-list');
 const rawJson = document.getElementById('raw-json');
+
+function showError(msg) {
+  if (!errorBanner) return;
+  errorBanner.textContent = msg;
+  errorBanner.classList.remove('hidden');
+}
+
+function hideError() {
+  if (!errorBanner) return;
+  errorBanner.classList.add('hidden');
+}
+
+// Vis uventede JS-feil rett i banneret så ingenting krasjer i stillhet
+window.addEventListener('error', (e) => {
+  if (e.filename && e.filename.includes('app.js')) {
+    showError(`App-feil: ${e.message}`);
+  }
+});
+
+// Sjekk at index.html er oppdatert til Steg 2
+if (!isolateBtn || !stopListEl || !sheetBody) {
+  showError('index.html er fortsatt på gammel versjon. Oppdater index.html til Steg 2 og trykk Ctrl + Shift + R.');
+}
 
 // Apply saved theme
 document.documentElement.setAttribute('data-theme', currentTheme);
@@ -270,20 +295,20 @@ map.on('dragstart', () => {
 });
 
 // Controls
-themeBtn.addEventListener('click', () => {
+themeBtn?.addEventListener('click', () => {
   currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('bussinfo-theme', currentTheme);
   document.documentElement.setAttribute('data-theme', currentTheme);
   map.setStyle(MAP_STYLES[currentTheme]);
 });
 
-centerBtn.addEventListener('click', () => {
+centerBtn?.addEventListener('click', () => {
   followSelected = false;
   updateActionButtons();
   map.flyTo({ center: TELEMARK_CENTER, zoom: TELEMARK_ZOOM, duration: 700 });
 });
 
-gpsBtn.addEventListener('click', () => {
+gpsBtn?.addEventListener('click', () => {
   if (!navigator.geolocation) {
     showError('Nettleseren støtter ikke posisjon (GPS).');
     return;
@@ -310,9 +335,9 @@ gpsBtn.addEventListener('click', () => {
   );
 });
 
-sheetClose.addEventListener('click', closeSheet);
+sheetClose?.addEventListener('click', closeSheet);
 
-followBtn.addEventListener('click', () => {
+followBtn?.addEventListener('click', () => {
   if (!selectedId) return;
   followSelected = !followSelected;
   updateActionButtons();
@@ -326,7 +351,7 @@ followBtn.addEventListener('click', () => {
   }
 });
 
-isolateBtn.addEventListener('click', () => {
+isolateBtn?.addEventListener('click', () => {
   if (!selectedId) return;
   isolateSelected = !isolateSelected;
   updateActionButtons();
@@ -334,11 +359,14 @@ isolateBtn.addEventListener('click', () => {
 });
 
 function updateActionButtons() {
-  followBtn.classList.toggle('active', followSelected);
-  followBtn.textContent = followSelected ? 'Følger buss' : 'Følg buss';
-
-  isolateBtn.classList.toggle('active', isolateSelected);
-  isolateBtn.textContent = isolateSelected ? 'Vis alle busser' : 'Isoler buss';
+  if (followBtn) {
+    followBtn.classList.toggle('active', followSelected);
+    followBtn.textContent = followSelected ? 'Følger buss' : 'Følg buss';
+  }
+  if (isolateBtn) {
+    isolateBtn.classList.toggle('active', isolateSelected);
+    isolateBtn.textContent = isolateSelected ? 'Vis alle busser' : 'Isoler buss';
+  }
 }
 
 function applyIsolation() {
@@ -346,15 +374,6 @@ function applyIsolation() {
     const hide = isolateSelected && selectedId !== null && key !== selectedId;
     entry.el.classList.toggle('hidden-bus', hide);
   }
-}
-
-function showError(msg) {
-  errorBanner.textContent = msg;
-  errorBanner.classList.remove('hidden');
-}
-
-function hideError() {
-  errorBanner.classList.add('hidden');
 }
 
 function updateStatusBar() {
@@ -470,8 +489,8 @@ function formatAge(val) {
 }
 
 function getVehicleKey(v) {
-  if (v.vehicleId) return v.vehicleId;
-  if (v.serviceJourney?.id) return v.serviceJourney.id;
+  if (v.vehicleId) return String(v.vehicleId);
+  if (v.serviceJourney?.id) return String(v.serviceJourney.id);
   if (v.line?.lineRef && v.location) {
     return `${v.line.lineRef}-${v.location.latitude.toFixed(4)}-${v.location.longitude.toFixed(4)}`;
   }
@@ -569,7 +588,6 @@ function upsertVehicle(v) {
     entry.badge.textContent = code;
   }
 
-  // Bearing arrow
   if (typeof v.bearing === 'number') {
     entry.arrowWrap.style.display = 'block';
     entry.arrowWrap.style.transform = `rotate(${v.bearing}deg)`;
@@ -577,7 +595,6 @@ function upsertVehicle(v) {
     entry.arrowWrap.style.display = 'none';
   }
 
-  // Delay visual state
   entry.el.classList.toggle('delayed', delaySec >= 120 && delaySec < 300);
   entry.el.classList.toggle('very-delayed', delaySec >= 300);
   entry.el.classList.toggle('selected', key === selectedId);
@@ -592,40 +609,45 @@ function upsertVehicle(v) {
 }
 
 function selectVehicle(key) {
-  if (selectedId && vehicles.has(selectedId)) {
-    vehicles.get(selectedId).el.classList.remove('selected');
-  }
-
-  selectedId = key;
-  selectedStopIndex = null;
-  followSelected = false;
-  updateActionButtons();
-  applyIsolation();
-
-  const entry = vehicles.get(key);
-  if (!entry) return;
-
-  entry.el.classList.add('selected');
-  renderSheet(entry);
-  busSheet.classList.add('open');
-  busSheet.setAttribute('aria-hidden', 'false');
-  sheetBody.scrollTop = 0;
-
-  map.easeTo({
-    center: [entry.data.location.longitude, entry.data.location.latitude],
-    zoom: Math.max(map.getZoom(), 12.5),
-    duration: 500
-  });
-
-  loadJourneyForSelected(entry.data.serviceJourney?.id, false);
-
-  clearInterval(journeyRefreshTimer);
-  journeyRefreshTimer = setInterval(() => {
+  try {
     if (selectedId && vehicles.has(selectedId)) {
-      const current = vehicles.get(selectedId);
-      loadJourneyForSelected(current.data.serviceJourney?.id, true);
+      vehicles.get(selectedId).el.classList.remove('selected');
     }
-  }, 30000);
+
+    selectedId = key;
+    selectedStopIndex = null;
+    followSelected = false;
+    clearRouteFromMap();
+    updateActionButtons();
+    applyIsolation();
+
+    const entry = vehicles.get(key);
+    if (!entry) return;
+
+    entry.el.classList.add('selected');
+    renderSheet(entry);
+    busSheet?.classList.add('open');
+    busSheet?.setAttribute('aria-hidden', 'false');
+    if (sheetBody) sheetBody.scrollTop = 0;
+
+    map.easeTo({
+      center: [entry.data.location.longitude, entry.data.location.latitude],
+      zoom: Math.max(map.getZoom(), 12.5),
+      duration: 500
+    });
+
+    loadJourneyForSelected(entry.data.serviceJourney?.id, false);
+
+    clearInterval(journeyRefreshTimer);
+    journeyRefreshTimer = setInterval(() => {
+      if (selectedId && vehicles.has(selectedId)) {
+        const current = vehicles.get(selectedId);
+        loadJourneyForSelected(current.data.serviceJourney?.id, true);
+      }
+    }, 30000);
+  } catch (err) {
+    showError(`Kunne ikke åpne bussinfo: ${err.message}`);
+  }
 }
 
 function closeSheet() {
@@ -642,45 +664,43 @@ function closeSheet() {
   applyIsolation();
   clearRouteFromMap();
 
-  busSheet.classList.remove('open');
-  busSheet.setAttribute('aria-hidden', 'true');
+  busSheet?.classList.remove('open');
+  busSheet?.setAttribute('aria-hidden', 'true');
 }
 
 function renderSheet(entry) {
   const v = entry.data;
-  sheetLine.textContent = v.line?.publicCode || '?';
+  if (sheetLine) sheetLine.textContent = v.line?.publicCode || '?';
 
-  // Destination from journey calls if loaded, else lineName
   const dest = activeJourney?.destination;
   const lineName = v.line?.lineName || v.line?.lineRef || 'Farte-buss';
-  if (dest) {
-    sheetName.textContent = `Mot ${dest}`;
-    sheetSubline.textContent = lineName;
-  } else {
-    sheetName.textContent = lineName;
-    sheetSubline.textContent = '';
-  }
+  if (sheetName) sheetName.textContent = dest ? `Mot ${dest}` : lineName;
+  if (sheetSubline) sheetSubline.textContent = dest ? lineName : '';
 
   const delayInfo = formatDelay(v.delay);
-  sheetDelay.textContent = delayInfo.text;
-  sheetDelay.className = 'delay-tag ' + delayInfo.cls;
-
-  sheetUpdated.textContent = formatAge(v.lastUpdated);
-
-  const rawId = v.vehicleId || '';
-  const cleanId = rawId ? (rawId.includes(':') ? rawId.split(':').pop() : rawId) : 'Ikke oppgitt';
-  infoVehicleId.textContent = cleanId;
-
-  if (typeof v.speed === 'number' && v.speed > 0) {
-    infoSpeed.textContent = `${Math.round(v.speed * 3.6)} km/t`;
-  } else if (entry.calcSpeedKmh !== null) {
-    infoSpeed.textContent = entry.calcSpeedKmh === 0 ? '0 km/t' : `~${entry.calcSpeedKmh} km/t`;
-  } else {
-    infoSpeed.textContent = 'Beregner...';
+  if (sheetDelay) {
+    sheetDelay.textContent = delayInfo.text;
+    sheetDelay.className = 'delay-tag ' + delayInfo.cls;
   }
 
-  infoBearing.textContent = formatBearing(v.bearing);
-  rawJson.textContent = JSON.stringify(v, null, 2);
+  if (sheetUpdated) sheetUpdated.textContent = formatAge(v.lastUpdated);
+
+  const rawId = v.vehicleId ? String(v.vehicleId) : '';
+  const cleanId = rawId ? (rawId.includes(':') ? rawId.split(':').pop() : rawId) : 'Ikke oppgitt';
+  if (infoVehicleId) infoVehicleId.textContent = cleanId;
+
+  if (infoSpeed) {
+    if (typeof v.speed === 'number' && v.speed > 0) {
+      infoSpeed.textContent = `${Math.round(v.speed * 3.6)} km/t`;
+    } else if (entry.calcSpeedKmh !== null) {
+      infoSpeed.textContent = entry.calcSpeedKmh === 0 ? '0 km/t' : `~${entry.calcSpeedKmh} km/t`;
+    } else {
+      infoSpeed.textContent = 'Beregner...';
+    }
+  }
+
+  if (infoBearing) infoBearing.textContent = formatBearing(v.bearing);
+  if (rawJson) rawJson.textContent = JSON.stringify(v, null, 2);
 }
 
 // Journey Planner v3 (Route geometry + live stop timeline)
@@ -692,8 +712,7 @@ async function queryServiceJourney(journeyId, dateStr) {
       'ET-Client-Name': CLIENT_NAME
     },
     body: JSON.stringify({
-      query: SERVICE_JOURNEY_QUERY,
-      variables: { id: journeyId, date: dateStr }
+      query: buildServiceJourneyQuery(journeyId, dateStr)
     })
   });
 
@@ -706,20 +725,20 @@ async function queryServiceJourney(journeyId, dateStr) {
 async function loadJourneyForSelected(journeyId, silentRefresh) {
   if (!journeyId) {
     clearRouteFromMap();
-    infoProgress.textContent = 'Ikke oppgitt';
-    timelineStatus.textContent = 'Mangler tur-ID';
-    progressBarFill.style.width = '0%';
-    stopListEl.innerHTML = '<div class="timeline-empty">Denne bussen har ingen koblet tur i Entur akkurat nå.</div>';
+    if (infoProgress) infoProgress.textContent = 'Ikke oppgitt';
+    if (timelineStatus) timelineStatus.textContent = 'Mangler tur-ID';
+    if (progressBarFill) progressBarFill.style.width = '0%';
+    if (stopListEl) stopListEl.innerHTML = '<div class="timeline-empty">Denne bussen har ingen koblet tur i Entur akkurat nå.</div>';
     return;
   }
 
   const requestForVehicle = selectedId;
 
   if (!silentRefresh) {
-    timelineStatus.textContent = 'Henter rute...';
-    infoProgress.textContent = '...';
-    selectedStopBanner.classList.add('hidden');
-    stopListEl.innerHTML = '<div class="timeline-empty">Laster holdeplasser og rutetrasé...</div>';
+    if (timelineStatus) timelineStatus.textContent = 'Henter rute...';
+    if (infoProgress) infoProgress.textContent = '...';
+    selectedStopBanner?.classList.add('hidden');
+    if (stopListEl) stopListEl.innerHTML = '<div class="timeline-empty">Laster holdeplasser og rutetrasé...</div>';
   }
 
   try {
@@ -738,7 +757,6 @@ async function loadJourneyForSelected(journeyId, silentRefresh) {
       journeyCache.set(journeyId, { fetchedAt: Date.now(), data: sj });
     }
 
-    // Abort if user switched/closed bus while loading
     if (selectedId !== requestForVehicle) return;
 
     const calls = sj?.estimatedCalls || [];
@@ -770,9 +788,9 @@ async function loadJourneyForSelected(journeyId, silentRefresh) {
     renderTimeline(!silentRefresh);
   } catch (err) {
     if (selectedId !== requestForVehicle) return;
-    timelineStatus.textContent = 'Kunne ikke hente rute';
-    infoProgress.textContent = 'Feil';
-    if (!silentRefresh) {
+    if (timelineStatus) timelineStatus.textContent = 'Kunne ikke hente rute';
+    if (infoProgress) infoProgress.textContent = 'Feil';
+    if (!silentRefresh && stopListEl) {
       stopListEl.innerHTML = `<div class="timeline-empty">Klarte ikke hente holdeplasser: ${err.message}</div>`;
     }
   }
@@ -850,13 +868,13 @@ function renderRouteOnMap() {
 }
 
 function renderTimeline(autoScroll) {
-  if (!activeJourney) return;
+  if (!activeJourney || !stopListEl) return;
   const { calls, nextStopIndex } = activeJourney;
 
   if (!calls.length) {
-    infoProgress.textContent = 'Ingen stopp';
-    timelineStatus.textContent = '0 stopp';
-    progressBarFill.style.width = '0%';
+    if (infoProgress) infoProgress.textContent = 'Ingen stopp';
+    if (timelineStatus) timelineStatus.textContent = '0 stopp';
+    if (progressBarFill) progressBarFill.style.width = '0%';
     stopListEl.innerHTML = '<div class="timeline-empty">Fant ingen stoppliste for denne avgangen.</div>';
     return;
   }
@@ -865,9 +883,9 @@ function renderTimeline(autoScroll) {
   const totalCount = calls.length;
   const pct = Math.min(100, Math.round((passedCount / Math.max(1, totalCount - 1)) * 100));
 
-  infoProgress.textContent = `${passedCount} / ${totalCount} stopp`;
-  timelineStatus.textContent = `${totalCount - passedCount} gjenstår`;
-  progressBarFill.style.width = `${pct}%`;
+  if (infoProgress) infoProgress.textContent = `${passedCount} / ${totalCount} stopp`;
+  if (timelineStatus) timelineStatus.textContent = `${totalCount - passedCount} gjenstår`;
+  if (progressBarFill) progressBarFill.style.width = `${pct}%`;
 
   const now = Date.now();
   const frag = document.createDocumentFragment();
@@ -998,13 +1016,14 @@ function selectStop(idx, panToStop) {
       .addTo(map);
   }
 
-  const row = stopListEl.querySelector(`.stop-row[data-index="${idx}"]`);
+  const row = stopListEl?.querySelector(`.stop-row[data-index="${idx}"]`);
   if (row && !panToStop) {
     row.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 }
 
 function updateSelectedStopBanner() {
+  if (!selectedStopBanner) return;
   if (!activeJourney || selectedStopIndex === null || !activeJourney.calls[selectedStopIndex]) {
     selectedStopBanner.classList.add('hidden');
     return;
@@ -1024,7 +1043,7 @@ function updateSelectedStopBanner() {
     const timePart = minsUntil !== null
       ? (minsUntil <= 0 ? 'ankommer nå' : `ca. ${minsUntil} min igjen`)
       : '';
-    detail = `${stopCount} ${stopCount === 1 ? 'stopp' : 'stopp'} igjen${timePart ? ` · ${timePart}` : ''} (kl. ${formatClock(expectedIso)})`;
+    detail = `${stopCount} stopp igjen${timePart ? ` · ${timePart}` : ''} (kl. ${formatClock(expectedIso)})`;
   }
 
   selectedStopBanner.innerHTML = `<strong>${call.quay?.name || 'Valgt stopp'}:</strong> ${detail}`;
@@ -1086,7 +1105,6 @@ function stopPollingFallback() {
   pollTimer = null;
 }
 
-// Live WebSocket stream (graphql-transport-ws)
 function connectWebSocket() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     return;
@@ -1149,9 +1167,8 @@ function connectWebSocket() {
   });
 }
 
-// Tick updated age and timeline progress every second
 setInterval(() => {
-  if (selectedId && vehicles.has(selectedId)) {
+  if (selectedId && vehicles.has(selectedId) && sheetUpdated) {
     sheetUpdated.textContent = formatAge(vehicles.get(selectedId).data.lastUpdated);
   }
 }, 1000);
@@ -1169,7 +1186,6 @@ setInterval(() => {
 
 setInterval(pruneStaleVehicles, 30000);
 
-// Boot
 fetchVehiclesHttp().then(() => {
   connectWebSocket();
 });
