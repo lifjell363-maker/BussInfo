@@ -5,7 +5,7 @@ const WS_ENDPOINT = 'wss://api.entur.io/realtime/v2/vehicles/subscriptions';
 
 const TELEMARK_CENTER = [9.06, 59.35];
 const TELEMARK_ZOOM = 9.2;
-const STALE_MS = 10 * 60 * 1000;
+const STALE_MS = 15 * 60 * 1000;
 
 const MAP_STYLES = {
   dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
@@ -43,6 +43,14 @@ const VEHICLES_QUERY = `
   }
 `;
 
+const VEHICLES_BBOX_QUERY = `
+  query TelemarkBboxVehicles {
+    vehicles(boundingBox: { minLat: 58.75, maxLat: 60.15, minLon: 7.4, maxLon: 10.0 }) {
+      ${VEHICLE_FIELDS}
+    }
+  }
+`;
+
 const VEHICLES_SUBSCRIPTION = `
   subscription TelemarkVehiclesSub {
     vehicles(codespaceId: "${CODESPACE_ID}") {
@@ -63,7 +71,7 @@ const OCCUPANCY_LABELS = {
 };
 
 // State
-const vehicles = new Map(); // vehicleId -> { data, marker, el, arrowWrap, badge }
+const vehicles = new Map(); // key -> { data, marker, el, arrowWrap, badge }
 let selectedId = null;
 let followSelected = false;
 let userMarker = null;
@@ -197,6 +205,19 @@ function updateStatusBar() {
   statusText.textContent = `${modeLabel} · ${count} Farte-${count === 1 ? 'buss' : 'busser'}`;
 }
 
+function parseTimestamp(val) {
+  if (!val) return 0;
+  if (typeof val === 'number') {
+    return val < 1e12 ? val * 1000 : val;
+  }
+  if (/^\d+$/.test(String(val))) {
+    const num = Number(val);
+    return num < 1e12 ? num * 1000 : num;
+  }
+  const ms = Date.parse(val);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 function formatDelay(delaySec) {
   if (delaySec === null || delaySec === undefined) {
     return { text: 'Ukjent avvik', cls: '' };
@@ -222,17 +243,36 @@ function formatBearing(deg) {
   return `${Math.round(deg)}° (${dirs[idx]})`;
 }
 
-function formatAge(isoString) {
-  if (!isoString) return 'Ukjent tid';
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoString).getTime()) / 1000));
+function formatAge(val) {
+  const ts = parseTimestamp(val);
+  if (!ts) return 'Ukjent tid';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 60) return `Oppdatert for ${diffSec} s siden`;
   const mins = Math.floor(diffSec / 60);
   return `Oppdatert for ${mins} min siden`;
 }
 
+function getVehicleKey(v) {
+  if (v.vehicleId) return v.vehicleId;
+  if (v.serviceJourney?.id) return v.serviceJourney.id;
+  if (v.line?.lineRef && v.location) {
+    return `${v.line.lineRef}-${v.location.latitude.toFixed(4)}-${v.location.longitude.toFixed(4)}`;
+  }
+  return null;
+}
+
+function isBusMode(mode) {
+  if (!mode) return true;
+  const m = String(mode).toLowerCase();
+  return m === 'bus' || m === 'coach';
+}
+
 function upsertVehicle(v) {
-  if (!v || !v.vehicleId || !v.location) return;
-  if (v.mode && v.mode !== 'BUS') return;
+  if (!v || !v.location) return;
+  if (!isBusMode(v.mode)) return;
+
+  const key = getVehicleKey(v);
+  if (!key) return;
 
   const { latitude, longitude } = v.location;
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
@@ -240,7 +280,7 @@ function upsertVehicle(v) {
   const code = v.line?.publicCode || '?';
   const delaySec = v.delay ?? 0;
 
-  let entry = vehicles.get(v.vehicleId);
+  let entry = vehicles.get(key);
   if (!entry) {
     const el = document.createElement('div');
     el.className = 'bus-marker';
@@ -260,7 +300,7 @@ function upsertVehicle(v) {
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      selectVehicle(v.vehicleId);
+      selectVehicle(key);
     });
 
     const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
@@ -268,7 +308,7 @@ function upsertVehicle(v) {
       .addTo(map);
 
     entry = { data: v, marker, el, arrowWrap, badge };
-    vehicles.set(v.vehicleId, entry);
+    vehicles.set(key, entry);
   } else {
     entry.data = v;
     entry.marker.setLngLat([longitude, latitude]);
@@ -286,9 +326,9 @@ function upsertVehicle(v) {
   // Delay visual state
   entry.el.classList.toggle('delayed', delaySec >= 120 && delaySec < 300);
   entry.el.classList.toggle('very-delayed', delaySec >= 300);
-  entry.el.classList.toggle('selected', v.vehicleId === selectedId);
+  entry.el.classList.toggle('selected', key === selectedId);
 
-  if (v.vehicleId === selectedId) {
+  if (key === selectedId) {
     renderSheet(v);
     if (followSelected) {
       map.easeTo({ center: [longitude, latitude], duration: 500 });
@@ -296,16 +336,16 @@ function upsertVehicle(v) {
   }
 }
 
-function selectVehicle(vehicleId) {
+function selectVehicle(key) {
   if (selectedId && vehicles.has(selectedId)) {
     vehicles.get(selectedId).el.classList.remove('selected');
   }
 
-  selectedId = vehicleId;
+  selectedId = key;
   followSelected = false;
   updateFollowButton();
 
-  const entry = vehicles.get(vehicleId);
+  const entry = vehicles.get(key);
   if (!entry) return;
 
   entry.el.classList.add('selected');
@@ -341,8 +381,8 @@ function renderSheet(v) {
 
   sheetUpdated.textContent = formatAge(v.lastUpdated);
 
-  // Strip prefix if present (e.g. "TEL:Vehicle:1234" -> "1234")
-  const cleanId = v.vehicleId.includes(':') ? v.vehicleId.split(':').pop() : v.vehicleId;
+  const rawId = v.vehicleId || '';
+  const cleanId = rawId ? (rawId.includes(':') ? rawId.split(':').pop() : rawId) : 'Ikke oppgitt';
   infoVehicleId.textContent = cleanId;
 
   if (typeof v.speed === 'number') {
@@ -364,8 +404,8 @@ function pruneStaleVehicles() {
   const now = Date.now();
   let removed = false;
   for (const [id, entry] of vehicles.entries()) {
-    const ts = entry.data.lastUpdated ? new Date(entry.data.lastUpdated).getTime() : 0;
-    if (ts && now - ts > STALE_MS) {
+    const ts = parseTimestamp(entry.data.lastUpdated);
+    if (ts > 1577836800000 && now - ts > STALE_MS) {
       entry.marker.remove();
       vehicles.delete(id);
       if (id === selectedId) closeSheet();
@@ -375,26 +415,44 @@ function pruneStaleVehicles() {
   if (removed) updateStatusBar();
 }
 
+async function queryEntur(query) {
+  const res = await fetch(HTTP_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'ET-Client-Name': CLIENT_NAME
+    },
+    body: JSON.stringify({ query })
+  });
+
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.errors?.length) {
+    throw new Error(json.errors[0].message);
+  }
+  return json.data?.vehicles || [];
+}
+
 // Initial HTTP fetch & polling fallback
 async function fetchVehiclesHttp() {
   try {
-    const res = await fetch(HTTP_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'ET-Client-Name': CLIENT_NAME
-      },
-      body: JSON.stringify({ query: VEHICLES_QUERY })
-    });
+    let list = await queryEntur(VEHICLES_QUERY);
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.errors?.length) {
-      throw new Error(json.errors[0].message);
+    // Fallback-sjekk hvis codespaceId "TEL" returnerer helt tom liste
+    if (list.length === 0) {
+      try {
+        const bboxList = await queryEntur(VEHICLES_BBOX_QUERY);
+        const busList = bboxList.filter((v) => isBusMode(v.mode));
+        if (busList.length > 0) {
+          console.log('TEL ga 0 treff, men fant busser i Telemark-området:', busList.slice(0, 5));
+          list = busList;
+        }
+      } catch (fallbackErr) {
+        console.warn('BoundingBox-sjekk feilet:', fallbackErr.message);
+      }
     }
 
     hideError();
-    const list = json.data?.vehicles || [];
     for (const v of list) {
       upsertVehicle(v);
     }
@@ -418,13 +476,13 @@ function stopPollingFallback() {
   pollTimer = null;
 }
 
-// Live WebSocket stream (graphql-ws)
+// Live WebSocket stream (graphql-transport-ws)
 function connectWebSocket() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     return;
   }
 
-  ws = new WebSocket(WS_ENDPOINT, 'graphql-ws');
+  ws = new WebSocket(WS_ENDPOINT, 'graphql-transport-ws');
 
   ws.addEventListener('open', () => {
     ws.send(JSON.stringify({
@@ -461,6 +519,7 @@ function connectWebSocket() {
     } else if (msg.type === 'ping') {
       ws.send(JSON.stringify({ type: 'pong' }));
     } else if (msg.type === 'error') {
+      console.warn('WebSocket-feil fra Entur:', msg.payload);
       wsConnected = false;
       updateStatusBar();
       startPollingFallback();
