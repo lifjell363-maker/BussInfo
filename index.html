@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f1115">
   <title>Telemark BussInfo</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <div id="map"></div>
@@ -43,64 +43,77 @@
   </div>
 
   <aside class="bus-sheet" id="bus-sheet" aria-hidden="true">
-    <div class="sheet-handle"></div>
-    <div class="sheet-header">
-      <div class="sheet-title-group">
-        <span class="line-badge" id="sheet-line">--</span>
-        <div class="sheet-title-text">
-          <h2 id="sheet-name">Velg en buss</h2>
-          <div class="sheet-meta">
-            <span class="delay-tag" id="sheet-delay">--</span>
-            <span class="updated-text" id="sheet-updated">--</span>
+    <div class="sheet-top">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <span class="line-badge" id="sheet-line">--</span>
+          <div class="sheet-title-text">
+            <h2 id="sheet-name">Velg en buss</h2>
+            <p class="sheet-subline" id="sheet-subline"></p>
+            <div class="sheet-meta">
+              <span class="delay-tag" id="sheet-delay">--</span>
+              <span class="updated-text" id="sheet-updated">--</span>
+            </div>
           </div>
         </div>
+        <button class="close-btn" id="sheet-close" aria-label="Lukk">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
-      <button class="close-btn" id="sheet-close" aria-label="Lukk">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
-    </div>
 
-    <div class="sheet-actions">
-      <button class="action-btn" id="follow-btn">Følg buss</button>
-    </div>
-
-    <div class="info-grid">
-      <div class="info-card">
-        <span class="info-label">Buss-ID</span>
-        <span class="info-value" id="info-vehicle-id">--</span>
-      </div>
-      <div class="info-card">
-        <span class="info-label">Fart</span>
-        <span class="info-value" id="info-speed">--</span>
-      </div>
-      <div class="info-card">
-        <span class="info-label">Retning</span>
-        <span class="info-value" id="info-bearing">--</span>
-      </div>
-      <div class="info-card">
-        <span class="info-label">Kapasitet</span>
-        <span class="info-value" id="info-occupancy">--</span>
-      </div>
-      <div class="info-card">
-        <span class="info-label">Sanntidssporing</span>
-        <span class="info-value" id="info-monitored">--</span>
-      </div>
-      <div class="info-card">
-        <span class="info-label">Tur-ID</span>
-        <span class="info-value mono" id="info-journey">--</span>
+      <div class="sheet-actions">
+        <button class="action-btn" id="follow-btn">Følg buss</button>
+        <button class="action-btn" id="isolate-btn">Isoler buss</button>
       </div>
     </div>
 
-    <details class="raw-section">
-      <summary>Rådata fra Entur (v0.1 sjekk)</summary>
-      <pre id="raw-json"></pre>
-    </details>
+    <div class="sheet-body" id="sheet-body">
+      <div class="info-grid">
+        <div class="info-card">
+          <span class="info-label">Buss-ID</span>
+          <span class="info-value" id="info-vehicle-id">--</span>
+        </div>
+        <div class="info-card">
+          <span class="info-label">Fart (GPS)</span>
+          <span class="info-value" id="info-speed">--</span>
+        </div>
+        <div class="info-card">
+          <span class="info-label">Retning</span>
+          <span class="info-value" id="info-bearing">--</span>
+        </div>
+        <div class="info-card">
+          <span class="info-label">Fremdrift</span>
+          <span class="info-value" id="info-progress">--</span>
+        </div>
+      </div>
+
+      <section class="timeline-section">
+        <div class="timeline-header">
+          <h3>Holdeplasser langs ruta</h3>
+          <span class="timeline-hint" id="timeline-status">Henter rute...</span>
+        </div>
+
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="progress-bar-fill"></div>
+        </div>
+
+        <div class="selected-stop-banner hidden" id="selected-stop-banner"></div>
+
+        <div class="stop-list" id="stop-list"></div>
+      </section>
+
+      <details class="raw-section">
+        <summary>Tekniske detaljer (Entur-data)</summary>
+        <pre id="raw-json"></pre>
+      </details>
+    </div>
   </aside>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
