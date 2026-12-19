@@ -1,11 +1,13 @@
 const CLIENT_NAME = 'telemark-bussinfo';
-const CODESPACE_ID = 'TEL';
 const HTTP_ENDPOINT = 'https://api.entur.io/realtime/v2/vehicles/graphql';
 const WS_ENDPOINT = 'wss://api.entur.io/realtime/v2/vehicles/subscriptions';
 
 const TELEMARK_CENTER = [9.06, 59.35];
 const TELEMARK_ZOOM = 9.2;
 const STALE_MS = 15 * 60 * 1000;
+
+// Dekker hele Telemark + litt margin for ruter som krysser fylkesgrensa
+const BBOX_ARG = 'boundingBox: { minLat: 58.65, maxLat: 60.25, minLon: 7.30, maxLon: 10.25 }';
 
 const MAP_STYLES = {
   dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
@@ -37,15 +39,7 @@ const VEHICLE_FIELDS = `
 
 const VEHICLES_QUERY = `
   query TelemarkVehicles {
-    vehicles(codespaceId: "${CODESPACE_ID}") {
-      ${VEHICLE_FIELDS}
-    }
-  }
-`;
-
-const VEHICLES_BBOX_QUERY = `
-  query TelemarkBboxVehicles {
-    vehicles(boundingBox: { minLat: 58.75, maxLat: 60.15, minLon: 7.4, maxLon: 10.0 }) {
+    vehicles(${BBOX_ARG}) {
       ${VEHICLE_FIELDS}
     }
   }
@@ -53,7 +47,7 @@ const VEHICLES_BBOX_QUERY = `
 
 const VEHICLES_SUBSCRIPTION = `
   subscription TelemarkVehiclesSub {
-    vehicles(codespaceId: "${CODESPACE_ID}") {
+    vehicles(${BBOX_ARG}) {
       ${VEHICLE_FIELDS}
     }
   }
@@ -261,15 +255,16 @@ function getVehicleKey(v) {
   return null;
 }
 
-function isBusMode(mode) {
-  if (!mode) return true;
-  const m = String(mode).toLowerCase();
-  return m === 'bus' || m === 'coach';
+function isFarteBus(v) {
+  if (!v || !v.location) return false;
+  const mode = String(v.mode || '').toLowerCase();
+  if (mode !== 'bus' && mode !== 'coach') return false;
+  const ref = v.line?.lineRef || v.serviceJourney?.id || '';
+  return ref.startsWith('TEL:');
 }
 
 function upsertVehicle(v) {
-  if (!v || !v.location) return;
-  if (!isBusMode(v.mode)) return;
+  if (!isFarteBus(v)) return;
 
   const key = getVehicleKey(v);
   if (!key) return;
@@ -415,44 +410,25 @@ function pruneStaleVehicles() {
   if (removed) updateStatusBar();
 }
 
-async function queryEntur(query) {
-  const res = await fetch(HTTP_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'ET-Client-Name': CLIENT_NAME
-    },
-    body: JSON.stringify({ query })
-  });
-
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  if (json.errors?.length) {
-    throw new Error(json.errors[0].message);
-  }
-  return json.data?.vehicles || [];
-}
-
-// Initial HTTP fetch & polling fallback
 async function fetchVehiclesHttp() {
   try {
-    let list = await queryEntur(VEHICLES_QUERY);
+    const res = await fetch(HTTP_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'ET-Client-Name': CLIENT_NAME
+      },
+      body: JSON.stringify({ query: VEHICLES_QUERY })
+    });
 
-    // Fallback-sjekk hvis codespaceId "TEL" returnerer helt tom liste
-    if (list.length === 0) {
-      try {
-        const bboxList = await queryEntur(VEHICLES_BBOX_QUERY);
-        const busList = bboxList.filter((v) => isBusMode(v.mode));
-        if (busList.length > 0) {
-          console.log('TEL ga 0 treff, men fant busser i Telemark-området:', busList.slice(0, 5));
-          list = busList;
-        }
-      } catch (fallbackErr) {
-        console.warn('BoundingBox-sjekk feilet:', fallbackErr.message);
-      }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.errors?.length) {
+      throw new Error(json.errors[0].message);
     }
 
     hideError();
+    const list = json.data?.vehicles || [];
     for (const v of list) {
       upsertVehicle(v);
     }
