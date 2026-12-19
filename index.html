@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f1115">
   <title>Telemark BussInfo</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div id="map"></div>
@@ -27,6 +27,14 @@
   <div class="error-banner hidden" id="error-banner"></div>
 
   <div class="map-controls">
+    <button class="icon-btn active" id="stops-toggle-btn" aria-label="Vis/skjul holdeplasser" title="Vis/skjul holdeplasser på kartet">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="3" width="14" height="12" rx="2"></rect>
+        <path d="M12 15v6"></path>
+        <path d="M9 21h6"></path>
+        <path d="M9 7v4M15 7v4M9 9h6"></path>
+      </svg>
+    </button>
     <button class="icon-btn" id="center-btn" aria-label="Vis hele Telemark" title="Vis hele Telemark">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
@@ -42,7 +50,8 @@
     </button>
   </div>
 
-  <aside class="bus-sheet" id="bus-sheet" aria-hidden="true">
+  <!-- Bus Sheet -->
+  <aside class="info-sheet" id="bus-sheet" aria-hidden="true">
     <div class="sheet-top">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
@@ -113,7 +122,40 @@
     </div>
   </aside>
 
+  <!-- Stop Sheet -->
+  <aside class="info-sheet" id="stop-sheet" aria-hidden="true">
+    <div class="sheet-top">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <span class="stop-badge">H</span>
+          <div class="sheet-title-text">
+            <h2 id="stop-sheet-name">Holdeplass</h2>
+            <p class="sheet-subline" id="stop-sheet-sub">Henter avganger...</p>
+          </div>
+        </div>
+        <button class="close-btn" id="stop-sheet-close" aria-label="Lukk">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="stop-lines-bar" id="stop-lines-bar"></div>
+      <div class="route-preview-bar hidden" id="route-preview-bar"></div>
+    </div>
+
+    <div class="sheet-body" id="stop-sheet-body">
+      <div class="timeline-header">
+        <h3>Kommende avganger</h3>
+        <span class="timeline-hint" id="stop-board-status">Oppdaterer...</span>
+      </div>
+      <div class="departures-list" id="departures-list"></div>
+    </div>
+  </aside>
+
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
