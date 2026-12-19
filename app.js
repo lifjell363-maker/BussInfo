@@ -206,24 +206,24 @@ function buildLineRouteQuery(lineId) {
 }
 
 // State
-const vehicles = new Map(); // key -> { data, marker, el, arrowWrap, badge, prevGps, calcSpeedKmh }
-const journeyCache = new Map(); // journeyId -> { fetchedAt, data }
-const lineRouteCache = new Map(); // lineId -> { fetchedAt, data }
-const loadedStops = new Map(); // stopPlaceId -> { id, name, lat, lon, lines: Map }
+const vehicles = new Map();
+const journeyCache = new Map();
+const lineRouteCache = new Map();
+const loadedStops = new Map();
 
-let selectedId = null; // selected bus key
+let selectedId = null;
 let followSelected = false;
 let isolateSelected = false;
-let activeJourney = null; // bus mode: { journeyId, lineCoords, cumDist, calls, stopChainage, nextStopIndex, lastBusS, destination }
+let activeJourney = null;
 let selectedStopIndex = null;
 let journeyRefreshTimer = null;
 
 // Stop mode state
 let stopsVisible = true;
 let stopsFetchTimer = null;
-let activeStop = null; // { id, name, lat, lon, lines: [], calls: [], filterLineId: null, previewJourneyId: null, previewLinePatterns: [], previewPatternIdx: 0 }
+let activeStop = null;
 let stopRefreshTimer = null;
-let routePreview = null; // { lineCoords, stops: [{ id, name, lat, lon, status }], label }
+let routePreview = null;
 
 let stopPopup = null;
 let userMarker = null;
@@ -271,6 +271,8 @@ const stopLinesBar = document.getElementById('stop-lines-bar');
 const routePreviewBar = document.getElementById('route-preview-bar');
 const stopBoardStatus = document.getElementById('stop-board-status');
 const departuresListEl = document.getElementById('departures-list');
+
+const STOP_LAYER_IDS = ['farte-stops-circles', 'farte-stops-h', 'farte-stops-labels'];
 
 function showError(msg) {
   if (!errorBanner) return;
@@ -326,26 +328,45 @@ function ensureMapLayers() {
       minzoom: STOPS_MIN_ZOOM,
       paint: {
         'circle-radius': [
-          'case',
-          ['==', ['get', 'selected'], true], 8,
-          ['interpolate', ['linear'], ['zoom'], 12, 3.8, 15, 6]
+          'interpolate', ['linear'], ['zoom'],
+          12, ['case', ['==', ['get', 'selected'], true], 8, 5],
+          14, ['case', ['==', ['get', 'selected'], true], 10, 8],
+          16, ['case', ['==', ['get', 'selected'], true], 11.5, 9.5]
         ],
         'circle-color': [
           'case',
           ['==', ['get', 'selected'], true], '#f59e0b',
-          currentTheme === 'dark' ? '#1e293b' : '#ffffff'
+          '#0284c7'
         ],
         'circle-stroke-color': [
           'case',
           ['==', ['get', 'selected'], true], '#ffffff',
-          '#38bdf8'
+          currentTheme === 'dark' ? '#e2e8f0' : '#ffffff'
         ],
         'circle-stroke-width': [
           'case',
           ['==', ['get', 'selected'], true], 2.5,
           1.8
         ],
-        'circle-opacity': 0.92
+        'circle-opacity': 0.96
+      }
+    });
+  }
+
+  if (!map.getLayer('farte-stops-h')) {
+    map.addLayer({
+      id: 'farte-stops-h',
+      type: 'symbol',
+      source: 'farte-stops',
+      minzoom: 13.5,
+      layout: {
+        'text-field': 'H',
+        'text-size': 9,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true
+      },
+      paint: {
+        'text-color': '#ffffff'
       }
     });
   }
@@ -355,18 +376,18 @@ function ensureMapLayers() {
       id: 'farte-stops-labels',
       type: 'symbol',
       source: 'farte-stops',
-      minzoom: 14.3,
+      minzoom: 14.0,
       layout: {
         'text-field': ['get', 'name'],
         'text-size': 11,
-        'text-offset': [0, 1.2],
+        'text-offset': [0, 1.35],
         'text-anchor': 'top',
         'text-max-width': 10
       },
       paint: {
-        'text-color': currentTheme === 'dark' ? '#cbd5e1' : '#1e293b',
+        'text-color': currentTheme === 'dark' ? '#e2e8f0' : '#0f172a',
         'text-halo-color': currentTheme === 'dark' ? '#0f1115' : '#ffffff',
-        'text-halo-width': 1.5
+        'text-halo-width': 1.6
       }
     });
   }
@@ -456,11 +477,10 @@ function ensureMapLayers() {
 function applyStopsVisibility() {
   if (!map.isStyleLoaded()) return;
   const vis = stopsVisible && !isolateSelected ? 'visible' : 'none';
-  if (map.getLayer('farte-stops-circles')) {
-    map.setLayoutProperty('farte-stops-circles', 'visibility', vis);
-  }
-  if (map.getLayer('farte-stops-labels')) {
-    map.setLayoutProperty('farte-stops-labels', 'visibility', vis);
+  for (const layerId of STOP_LAYER_IDS) {
+    if (map.getLayer(layerId)) {
+      map.setLayoutProperty(layerId, 'visibility', vis);
+    }
   }
 }
 
@@ -479,8 +499,8 @@ map.on('moveend', () => {
   scheduleStopsFetch();
 });
 
-// Cursor feedback
-for (const layerId of ['route-stops-circles', 'farte-stops-circles']) {
+// Cursor feedback for all clickable layers
+for (const layerId of ['route-stops-circles', ...STOP_LAYER_IDS]) {
   map.on('mouseenter', layerId, () => {
     map.getCanvas().style.cursor = 'pointer';
   });
@@ -489,10 +509,15 @@ for (const layerId of ['route-stops-circles', 'farte-stops-circles']) {
   });
 }
 
-// Unified map click handling (route stops > background stops > empty map)
+// Unified map click handling with 6px tap buffer (route stops > background stops > empty map)
 map.on('click', (e) => {
+  const hitBox = [
+    [e.point.x - 6, e.point.y - 6],
+    [e.point.x + 6, e.point.y + 6]
+  ];
+
   if (map.getLayer('route-stops-circles')) {
-    const routeHits = map.queryRenderedFeatures(e.point, { layers: ['route-stops-circles'] });
+    const routeHits = map.queryRenderedFeatures(hitBox, { layers: ['route-stops-circles'] });
     if (routeHits.length > 0) {
       const props = routeHits[0].properties || {};
       if (activeJourney && props.index !== undefined) {
@@ -506,14 +531,17 @@ map.on('click', (e) => {
     }
   }
 
-  if (stopsVisible && !isolateSelected && map.getLayer('farte-stops-circles')) {
-    const stopHits = map.queryRenderedFeatures(e.point, { layers: ['farte-stops-circles'] });
-    if (stopHits.length > 0) {
-      const props = stopHits[0].properties || {};
-      if (props.id) {
-        openStopSheet(props.id, props.name, stopHits[0].geometry.coordinates);
+  if (stopsVisible && !isolateSelected) {
+    const activeStopLayers = STOP_LAYER_IDS.filter((id) => map.getLayer(id));
+    if (activeStopLayers.length > 0) {
+      const stopHits = map.queryRenderedFeatures(hitBox, { layers: activeStopLayers });
+      if (stopHits.length > 0) {
+        const props = stopHits[0].properties || {};
+        if (props.id) {
+          openStopSheet(props.id, props.name, stopHits[0].geometry.coordinates);
+        }
+        return;
       }
-      return;
     }
   }
 
@@ -717,7 +745,6 @@ function computeStopChainage(coords, cumDist, calls) {
       const segStartS = cumDist[k];
       const segEndS = cumDist[k + 1];
 
-      // Keep stops progressing monotonically along route
       if (i > 0 && segEndS < prevS - 25) continue;
       if (i === 0 && totalLen > 2000 && segStartS > totalLen * 0.45) continue;
 
@@ -728,7 +755,6 @@ function computeStopChainage(coords, cumDist, calls) {
       );
       const s = segStartS + proj.alongM;
 
-      // Tiny forward penalty prevents jumping to return leg on overlapping roads
       const forwardPenalty = i > 0 ? Math.max(0, s - prevS) * 0.008 : s * 0.004;
       const score = proj.distM + forwardPenalty;
 
@@ -750,7 +776,6 @@ function computeNextStopFromGps(journey, busData) {
   const { calls, lineCoords, cumDist, stopChainage } = journey;
   if (!calls.length) return -1;
 
-  // Fallback to delay-adjusted schedule if geometry or GPS is missing
   const fallbackByTime = () => {
     const now = Date.now();
     const busDelayMs = typeof busData?.delay === 'number' ? busData.delay * 1000 : 0;
@@ -789,7 +814,6 @@ function computeNextStopFromGps(journey, busData) {
 
     let score = proj.distM;
 
-    // Direction check so opposing lanes on two-way routes don't confuse matching
     if (busBearing !== null && (aLat !== bLat || aLon !== bLon)) {
       const segB = segmentBearing(aLat, aLon, bLat, bLon);
       const diff = angleDiff(busBearing, segB);
@@ -797,12 +821,10 @@ function computeNextStopFromGps(journey, busData) {
       else if (diff > 55) score += 45;
     }
 
-    // Continuity preference (avoid jumping backwards on overlapping loops)
     if (journey.lastBusS !== null && s < journey.lastBusS - 180) {
       score += 110;
     }
 
-    // Very mild tie-breaker toward schedule position (only 2.5m per km)
     score += Math.abs(s - timeHintS) * 0.0025;
 
     if (score < bestScore) {
@@ -812,14 +834,12 @@ function computeNextStopFromGps(journey, busData) {
     }
   }
 
-  // If bus GPS is > 450 m away from entire route, fall back to time
   if (bestDist > 450) {
     return fallbackByTime();
   }
 
   journey.lastBusS = bestS;
 
-  // Mark stop passed only once bus is physically ~35 m past it along the route
   const PASS_MARGIN_M = 35;
   for (let i = 0; i < stopChainage.length; i++) {
     if (stopChainage[i] > bestS - PASS_MARGIN_M) {
@@ -945,7 +965,6 @@ function findLiveVehicleByJourneyId(journeyId) {
   return null;
 }
 
-// Speed estimation from consecutive GPS points
 function updateEstimatedSpeed(entry, lat, lon, ts) {
   if (!ts) return;
   if (!entry.prevGps) {
@@ -1043,7 +1062,6 @@ function upsertVehicle(v) {
   if (key === selectedId) {
     renderBusSheet(entry);
 
-    // Update passed/next stop immediately from new GPS coordinates
     if (activeJourney && activeJourney.calls.length > 0) {
       const prevNext = activeJourney.nextStopIndex;
       const newNext = computeNextStopFromGps(activeJourney, v);
@@ -1094,7 +1112,6 @@ function closeAllSheets() {
 // ==========================================
 function selectVehicle(key) {
   try {
-    // Close stop sheet if open
     activeStop = null;
     clearInterval(stopRefreshTimer);
     stopRefreshTimer = null;
@@ -1546,7 +1563,6 @@ async function fetchStopsInViewport() {
   const minLon = bounds.getWest();
   const maxLon = bounds.getEast();
 
-  // Safety guard against huge viewports on ultrawide monitors
   if (maxLat - minLat > 0.65 || maxLon - minLon > 1.2) return;
 
   try {
@@ -1607,7 +1623,6 @@ function renderStopsLayer() {
 }
 
 function openStopSheet(stopPlaceId, fallbackName, lngLat) {
-  // Close bus sheet if open
   if (selectedId && vehicles.has(selectedId)) {
     vehicles.get(selectedId).el.classList.remove('selected');
   }
@@ -1687,7 +1702,6 @@ async function loadStopBoard(stopPlaceId, silentRefresh) {
     activeStop.lat = sp.latitude ?? activeStop.lat;
     activeStop.lon = sp.longitude ?? activeStop.lon;
 
-    // Collect all Farte bus lines serving this stop
     const lineMap = new Map();
     for (const q of sp.quays || []) {
       for (const l of q.lines || []) {
@@ -1875,7 +1889,6 @@ async function previewDepartureRoute(call) {
   const line = call.serviceJourney?.journeyPattern?.line;
   if (!sjId) return;
 
-  // Toggle off if already previewing this exact departure
   if (activeStop.previewJourneyId === sjId) {
     clearStopRoutePreview();
     return;
@@ -1973,7 +1986,6 @@ async function toggleLineRouteFromStop(line) {
       return;
     }
 
-    // Pick longest pattern per direction (preferring patterns that pass through activeStop)
     const byDir = new Map();
     for (const p of allPatterns) {
       const dirKey = p.directionType || p.quays[p.quays.length - 1]?.name || p.id;
